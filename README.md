@@ -229,6 +229,8 @@ See the [Troubleshooting guide](./docs/TROUBLESHOOTING.md) for help with common 
 
 The local MCP server supports connecting to on-premises Azure DevOps Server (TFS) instances by specifying a custom base URL.
 
+The local tool catalog follows Microsoft upstream through `2db7004`. Some tools were renamed or consolidated; refresh your client's tool list and update workflows that reference old tool names. On-premises PAT authentication still takes the raw `PERSONAL_ACCESS_TOKEN`; direct REST requests using that PAT are restricted to the configured HTTPS origin.
+
 ### Configuration
 
 Use the `--base-url` (or `-b`) option to point to your on-prem server, or set the `AZURE_DEVOPS_BASE_URL` environment variable. The `organization` positional argument is **optional** when `--base-url` is provided — the server will automatically derive the organization/collection name from the last path segment of the URL.

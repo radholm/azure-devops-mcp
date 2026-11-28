@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
@@ -9,6 +9,7 @@ import { ITestPlanApi } from "azure-devops-node-api/TestPlanApi";
 import { ITestResultsApi } from "azure-devops-node-api/TestResultsApi";
 import { IWorkItemTrackingApi } from "azure-devops-node-api/WorkItemTrackingApi";
 import { ITestApi } from "azure-devops-node-api/TestApi";
+import { TestOutcome } from "azure-devops-node-api/interfaces/TestInterfaces";
 
 type TokenProviderMock = () => Promise<string>;
 type ConnectionProviderMock = () => Promise<WebApi>;
@@ -67,18 +68,8 @@ describe("configureTestPlanTools", () => {
   describe("tool registration", () => {
     it("registers test plan tools on the server", () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      expect((server.tool as vi.Mock).mock.calls.map((call) => call[0])).toEqual(
-        expect.arrayContaining([
-          "testplan_list_test_plans",
-          "testplan_create_test_plan",
-          "testplan_create_test_suite",
-          "testplan_add_test_cases_to_suite",
-          "testplan_create_test_case",
-          "testplan_update_test_case_steps",
-          "testplan_list_test_cases",
-          "testplan_show_test_results_from_build_id",
-          "testplan_list_test_suites",
-        ])
+      expect((server.tool as Mock).mock.calls.map((call) => call[0])).toEqual(
+        expect.arrayContaining(["testplan", "testplan_show_test_results_from_build_id", "testplan_test_plan_write", "testplan_test_suite_write", "testplan_test_case_write"])
       );
     });
   });
@@ -89,7 +80,7 @@ describe("configureTestPlanTools", () => {
       if (continuationToken) {
         headers.set("x-ms-continuationtoken", continuationToken);
       }
-      (global.fetch as vi.Mock) = vi.fn().mockResolvedValue({
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
         ok,
         status,
         statusText: ok ? "OK" : "Not Found",
@@ -101,12 +92,13 @@ describe("configureTestPlanTools", () => {
 
     it("should fetch test plans and return the expected result", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_plans");
-      if (!call) throw new Error("testplan_list_test_plans tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchPlansResponse([{ id: 1, name: "Test Plan 1" }]);
       const params = {
+        action: "list_plans" as const,
         project: "proj1",
         filterActivePlans: true,
         includePlanDetails: false,
@@ -121,13 +113,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle API errors when listing test plans", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_plans");
-      if (!call) throw new Error("testplan_list_test_plans tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
-      (global.fetch as vi.Mock) = vi.fn().mockRejectedValue(new Error("API Error"));
+      (global.fetch as Mock) = vi.fn().mockRejectedValue(new Error("API Error"));
 
       const params = {
+        action: "list_plans" as const,
         project: "proj1",
         filterActivePlans: true,
         includePlanDetails: false,
@@ -141,13 +134,13 @@ describe("configureTestPlanTools", () => {
 
     it("should pass continuation token in URL when provided", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_plans");
-      if (!call) throw new Error("testplan_list_test_plans tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchPlansResponse([{ id: 1, name: "Test Plan 1" }], "nextPageToken");
 
-      const result = await handler({ project: "proj1", filterActivePlans: true, includePlanDetails: false, continuationToken: "token123" });
+      const result = await handler({ action: "list_plans" as const, project: "proj1", filterActivePlans: true, includePlanDetails: false, continuationToken: "token123" });
 
       expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("continuationToken=token123"), expect.anything());
       const parsed = JSON.parse(result.content[0].text);
@@ -156,16 +149,97 @@ describe("configureTestPlanTools", () => {
 
     it("should handle non-ok response with status and error text", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_plans");
-      if (!call) throw new Error("testplan_list_test_plans tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchPlansResponse([], undefined, false, 404, "Resource not found");
 
-      const result = await handler({ project: "proj1", filterActivePlans: true, includePlanDetails: false });
+      const result = await handler({ action: "list_plans" as const, project: "proj1", filterActivePlans: true, includePlanDetails: false });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Failed to list test plans (404)");
       expect(result.content[0].text).toContain("Resource not found");
+    });
+
+    it("should not set User-Agent header when userAgentProvider is omitted", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ value: [] }),
+        headers: { get: () => null },
+      });
+
+      await handler({ action: "list_plans" as const, project: "proj1", filterActivePlans: true, includePlanDetails: false });
+
+      expect(global.fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: expect.not.objectContaining({ "User-Agent": expect.anything() }) }));
+    });
+
+    it("should not append filterActivePlans when false", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ value: [] }),
+        headers: { get: () => null },
+      });
+
+      await handler({ action: "list_plans" as const, project: "proj1", filterActivePlans: false, includePlanDetails: false });
+
+      expect(global.fetch).toHaveBeenCalledWith(expect.not.stringContaining("filterActivePlans"), expect.anything());
+    });
+
+    it("should append includePlanDetails when true", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ value: [] }),
+        headers: { get: () => null },
+      });
+
+      await handler({ action: "list_plans" as const, project: "proj1", filterActivePlans: false, includePlanDetails: true });
+
+      expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("includePlanDetails=true"), expect.anything());
+    });
+
+    it("should return empty testPlans array when body.value is null", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ value: null }),
+        headers: { get: () => null },
+      });
+
+      const result = await handler({ action: "list_plans" as const, project: "proj1", filterActivePlans: false, includePlanDetails: false });
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed.testPlans).toEqual([]);
+    });
+
+    it("should handle non-Error throws and return fallback message", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      (global.fetch as Mock) = vi.fn().mockRejectedValue("plain string error");
+
+      const result = await handler({ action: "list_plans" as const, project: "proj1", filterActivePlans: false, includePlanDetails: false });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Unknown error occurred");
     });
   });
 
@@ -175,7 +249,7 @@ describe("configureTestPlanTools", () => {
       if (continuationToken) {
         headers.set("x-ms-continuationtoken", continuationToken);
       }
-      (global.fetch as vi.Mock) = vi.fn().mockResolvedValue({
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
         ok,
         status,
         statusText: ok ? "OK" : "Not Found",
@@ -187,8 +261,8 @@ describe("configureTestPlanTools", () => {
 
     it("should fetch test suites and return properly nested hierarchy", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_suites");
-      if (!call) throw new Error("testplan_list_test_suites tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchSuitesResponse([
@@ -221,6 +295,7 @@ describe("configureTestPlanTools", () => {
       ]);
 
       const params = {
+        action: "list_suites" as const,
         project: "proj1",
         planId: 1,
       };
@@ -253,13 +328,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle test suite with no children", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_suites");
-      if (!call) throw new Error("testplan_list_test_suites tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchSuitesResponse([{ id: 200, name: "Single Suite", hasChildren: false }]);
 
       const params = {
+        action: "list_suites" as const,
         project: "proj1",
         planId: 2,
       };
@@ -272,13 +348,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle empty test suite list", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_suites");
-      if (!call) throw new Error("testplan_list_test_suites tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchSuitesResponse([]);
 
       const params = {
+        action: "list_suites" as const,
         project: "proj1",
         planId: 3,
       };
@@ -290,8 +367,8 @@ describe("configureTestPlanTools", () => {
 
     it("should handle deeply nested suite hierarchy", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_suites");
-      if (!call) throw new Error("testplan_list_test_suites tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchSuitesResponse([
@@ -323,6 +400,7 @@ describe("configureTestPlanTools", () => {
       ]);
 
       const params = {
+        action: "list_suites" as const,
         project: "proj1",
         planId: 4,
       };
@@ -355,13 +433,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle API errors when listing test suites", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_suites");
-      if (!call) throw new Error("testplan_list_test_suites tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
-      (global.fetch as vi.Mock) = vi.fn().mockRejectedValue(new Error("API Error"));
+      (global.fetch as Mock) = vi.fn().mockRejectedValue(new Error("API Error"));
 
       const params = {
+        action: "list_suites" as const,
         project: "proj1",
         planId: 5,
       };
@@ -373,13 +452,14 @@ describe("configureTestPlanTools", () => {
 
     it("should pass continuation token in URL when provided", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_suites");
-      if (!call) throw new Error("testplan_list_test_suites tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchSuitesResponse([{ id: 400, name: "Suite with Token" }], "nextSuiteToken");
 
       const params = {
+        action: "list_suites" as const,
         project: "proj1",
         planId: 6,
         continuationToken: "token123",
@@ -393,8 +473,8 @@ describe("configureTestPlanTools", () => {
 
     it("should not include empty children arrays in output", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_suites");
-      if (!call) throw new Error("testplan_list_test_suites tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchSuitesResponse([
@@ -413,6 +493,7 @@ describe("configureTestPlanTools", () => {
       ]);
 
       const params = {
+        action: "list_suites" as const,
         project: "proj1",
         planId: 7,
       };
@@ -425,28 +506,57 @@ describe("configureTestPlanTools", () => {
 
     it("should handle non-ok response with status and error text", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_suites");
-      if (!call) throw new Error("testplan_list_test_suites tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchSuitesResponse([], undefined, false, 404, "Suite not found");
 
-      const result = await handler({ project: "proj1", planId: 1 });
+      const result = await handler({ action: "list_suites" as const, project: "proj1", planId: 1 });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Failed to list test suites (404)");
       expect(result.content[0].text).toContain("Suite not found");
+    });
+
+    it("should return error when planId is missing for list_suites", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "list_suites" as const, project: "proj1" } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("planId is required for list_suites");
+    });
+
+    it("should return empty testSuites array when body.value is null", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ value: null }),
+        headers: { get: () => null },
+      });
+
+      const result = await handler({ action: "list_suites" as const, project: "proj1", planId: 1 });
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed.testSuites).toEqual([]);
     });
   });
 
   describe("create_test_plan tool", () => {
     it("should call createTestPlan with the correct parameters and return the expected result", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_plan");
-      if (!call) throw new Error("testplan_create_test_plan tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_plan_write");
+      if (!call) throw new Error("testplan_test_plan_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestPlanApi.createTestPlan as vi.Mock).mockResolvedValue({ id: 1, name: "New Test Plan" });
+      (mockTestPlanApi.createTestPlan as Mock).mockResolvedValue({ id: 1, name: "New Test Plan" });
       const params = {
+        action: "create" as const,
         project: "proj1",
         name: "New Test Plan",
         iteration: "Iteration 1",
@@ -473,13 +583,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle API errors when creating test plan", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_plan");
-      if (!call) throw new Error("testplan_create_test_plan tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_plan_write");
+      if (!call) throw new Error("testplan_test_plan_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestPlanApi.createTestPlan as vi.Mock).mockRejectedValue(new Error("API Error"));
+      (mockTestPlanApi.createTestPlan as Mock).mockRejectedValue(new Error("API Error"));
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         name: "Failed Plan",
         iteration: "Iteration 1",
@@ -490,17 +601,53 @@ describe("configureTestPlanTools", () => {
       expect(result.content[0].text).toContain("Error creating test plan");
       expect(result.content[0].text).toContain("API Error");
     });
+
+    it("should return error when name is missing", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_plan_write");
+      if (!call) throw new Error("testplan_test_plan_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ project: "proj1", iteration: "Sprint 1" } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("name is required for create");
+    });
+
+    it("should return error when iteration is missing", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_plan_write");
+      if (!call) throw new Error("testplan_test_plan_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ project: "proj1", name: "Plan" } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("iteration is required for create");
+    });
+
+    it("should handle non-Error throws and return fallback message", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_plan_write");
+      if (!call) throw new Error("testplan_test_plan_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockTestPlanApi.createTestPlan as Mock).mockRejectedValue("plain string error");
+
+      const result = await handler({ project: "proj1", name: "Plan", iteration: "Sprint 1" } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Unknown error occurred");
+    });
   });
 
   describe("create_test_suite tool", () => {
     it("should call createTestSuite with the correct parameters and return the expected result", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_suite");
-      if (!call) throw new Error("testplan_create_test_suite tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestPlanApi.createTestSuite as vi.Mock).mockResolvedValue({ id: 10, name: "New Test Suite" });
+      (mockTestPlanApi.createTestSuite as Mock).mockResolvedValue({ id: 10, name: "New Test Suite" });
       const params = {
+        action: "create" as const,
         project: "proj1",
         planId: 1,
         parentSuiteId: 5,
@@ -525,13 +672,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle API errors when creating test suite", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_suite");
-      if (!call) throw new Error("testplan_create_test_suite tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestPlanApi.createTestSuite as vi.Mock).mockRejectedValue(new Error("API Error"));
+      (mockTestPlanApi.createTestSuite as Mock).mockRejectedValue(new Error("API Error"));
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         planId: 1,
         parentSuiteId: 5,
@@ -546,16 +694,17 @@ describe("configureTestPlanTools", () => {
 
     it("should create test suite with different parent suite IDs", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_suite");
-      if (!call) throw new Error("testplan_create_test_suite tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestPlanApi.createTestSuite as vi.Mock).mockResolvedValue({
+      (mockTestPlanApi.createTestSuite as Mock).mockResolvedValue({
         id: 15,
         name: "Child Test Suite",
         parentSuite: { id: 10 },
       });
       const params = {
+        action: "create" as const,
         project: "proj1",
         planId: 2,
         parentSuiteId: 10,
@@ -590,12 +739,13 @@ describe("configureTestPlanTools", () => {
 
     it("should handle empty or null response from createTestSuite", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_suite");
-      if (!call) throw new Error("testplan_create_test_suite tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestPlanApi.createTestSuite as vi.Mock).mockResolvedValue(null);
+      (mockTestPlanApi.createTestSuite as Mock).mockResolvedValue(null);
       const params = {
+        action: "create" as const,
         project: "proj1",
         planId: 1,
         parentSuiteId: 5,
@@ -605,6 +755,111 @@ describe("configureTestPlanTools", () => {
 
       expect(result.content[0].text).toBe(JSON.stringify(null, null, 2));
     });
+
+    it("should retry on concurrency error (TF26071) and succeed on second attempt", async () => {
+      vi.useFakeTimers();
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockTestPlanApi.createTestSuite as Mock).mockRejectedValueOnce(new Error("TF26071: concurrency conflict")).mockResolvedValueOnce({ id: 10, name: "Retry Suite" });
+
+      const params = {
+        action: "create" as const,
+        project: "proj1",
+        planId: 1,
+        parentSuiteId: 5,
+        name: "Retry Suite",
+      };
+
+      const handlerPromise = handler(params);
+      await vi.runAllTimersAsync();
+      const result = await handlerPromise;
+
+      vi.useRealTimers();
+
+      expect(mockTestPlanApi.createTestSuite).toHaveBeenCalledTimes(2);
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toBe(JSON.stringify({ id: 10, name: "Retry Suite" }, null, 2));
+    });
+
+    it("should retry on 'got update' concurrency error and succeed on third attempt", async () => {
+      vi.useFakeTimers();
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockTestPlanApi.createTestSuite as Mock)
+        .mockRejectedValueOnce(new Error("got update conflict"))
+        .mockRejectedValueOnce(new Error("changed by someone else"))
+        .mockResolvedValueOnce({ id: 20, name: "Multi-Retry Suite" });
+
+      const params = {
+        action: "create" as const,
+        project: "proj1",
+        planId: 2,
+        parentSuiteId: 10,
+        name: "Multi-Retry Suite",
+      };
+
+      const handlerPromise = handler(params);
+      await vi.runAllTimersAsync();
+      const result = await handlerPromise;
+
+      vi.useRealTimers();
+
+      expect(mockTestPlanApi.createTestSuite).toHaveBeenCalledTimes(3);
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toBe(JSON.stringify({ id: 20, name: "Multi-Retry Suite" }, null, 2));
+    });
+
+    it("should return error when planId is missing for create", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "create" as const, project: "proj1", parentSuiteId: 5, name: "Suite" } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("planId is required for create");
+    });
+
+    it("should return error when parentSuiteId is missing for create", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "create" as const, project: "proj1", planId: 1, name: "Suite" } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("parentSuiteId is required for create");
+    });
+
+    it("should return error when name is missing for create", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "create" as const, project: "proj1", planId: 1, parentSuiteId: 5 } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("name is required for create");
+    });
+
+    it("should handle non-Error throws in inner retry catch", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockTestPlanApi.createTestSuite as Mock).mockRejectedValue("plain string error");
+
+      const result = await handler({ action: "create" as const, project: "proj1", planId: 1, parentSuiteId: 5, name: "Suite" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Unknown error occurred");
+    });
   });
 
   describe("list_test_cases tool", () => {
@@ -613,7 +868,7 @@ describe("configureTestPlanTools", () => {
       if (continuationToken) {
         headers.set("x-ms-continuationtoken", continuationToken);
       }
-      (global.fetch as vi.Mock) = vi.fn().mockResolvedValue({
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
         ok,
         status,
         statusText: ok ? "OK" : "Not Found",
@@ -625,13 +880,13 @@ describe("configureTestPlanTools", () => {
 
     it("should fetch test cases and return the expected result", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_cases");
-      if (!call) throw new Error("testplan_list_test_cases tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchResponse([{ id: 1, name: "Test Case 1" }]);
 
-      const result = await handler({ project: "proj1", planid: 1, suiteid: 2 });
+      const result = await handler({ action: "list_cases" as const, project: "proj1", planId: 1, suiteId: 2 });
 
       expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("proj1/_apis/testplan/Plans/1/Suites/2/TestCase"), expect.objectContaining({ method: "GET" }));
       expect(result.content[0].text).toBe(JSON.stringify({ testCases: [{ id: 1, name: "Test Case 1" }] }, null, 2));
@@ -639,13 +894,13 @@ describe("configureTestPlanTools", () => {
 
     it("should handle API errors when listing test cases", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_cases");
-      if (!call) throw new Error("testplan_list_test_cases tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
-      (global.fetch as vi.Mock) = vi.fn().mockRejectedValue(new Error("API Error"));
+      (global.fetch as Mock) = vi.fn().mockRejectedValue(new Error("API Error"));
 
-      const result = await handler({ project: "proj1", planid: 1, suiteid: 2 });
+      const result = await handler({ action: "list_cases" as const, project: "proj1", planId: 1, suiteId: 2 });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Error listing test cases");
       expect(result.content[0].text).toContain("API Error");
@@ -653,13 +908,13 @@ describe("configureTestPlanTools", () => {
 
     it("should pass continuation token when provided", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_cases");
-      if (!call) throw new Error("testplan_list_test_cases tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchResponse([{ id: 1, name: "Test Case 1" }], "nextToken456");
 
-      const result = await handler({ project: "proj1", planid: 1, suiteid: 2, continuationToken: "token123" });
+      const result = await handler({ action: "list_cases" as const, project: "proj1", planId: 1, suiteId: 2, continuationToken: "token123" });
 
       expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("continuationToken=token123"), expect.anything());
       const parsed = JSON.parse(result.content[0].text);
@@ -669,13 +924,13 @@ describe("configureTestPlanTools", () => {
 
     it("should not include continuationToken when API does not return one", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_cases");
-      if (!call) throw new Error("testplan_list_test_cases tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchResponse([{ id: 1, name: "Test Case 1" }]);
 
-      const result = await handler({ project: "proj1", planid: 1, suiteid: 2 });
+      const result = await handler({ action: "list_cases" as const, project: "proj1", planId: 1, suiteId: 2 });
       const parsed = JSON.parse(result.content[0].text);
       expect(parsed.continuationToken).toBeUndefined();
       expect(parsed.testCases).toEqual([{ id: 1, name: "Test Case 1" }]);
@@ -683,284 +938,238 @@ describe("configureTestPlanTools", () => {
 
     it("should handle non-ok response with status and error text", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_list_test_cases");
-      if (!call) throw new Error("testplan_list_test_cases tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
       const [, , , handler] = call;
 
       mockFetchResponse([], undefined, false, 404, "Test case not found");
 
-      const result = await handler({ project: "proj1", planid: 1, suiteid: 2 });
+      const result = await handler({ action: "list_cases" as const, project: "proj1", planId: 1, suiteId: 2 });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Failed to list test cases (404)");
       expect(result.content[0].text).toContain("Test case not found");
     });
+
+    it("should return error when planId is missing for list_cases", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "list_cases" as const, project: "proj1", suiteId: 2 } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("planId is required for list_cases");
+    });
+
+    it("should return error when suiteId is missing for list_cases", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "list_cases" as const, project: "proj1", planId: 1 } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("suiteId is required for list_cases");
+    });
+
+    it("should return empty testCases array when body.value is null", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      (global.fetch as Mock) = vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ value: null }),
+        headers: { get: () => null },
+      });
+
+      const result = await handler({ action: "list_cases" as const, project: "proj1", planId: 1, suiteId: 2 });
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed.testCases).toEqual([]);
+    });
+
+    it("should return error for unknown action", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan");
+      if (!call) throw new Error("testplan tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "unknown_action" as any, project: "proj1", filterActivePlans: true, includePlanDetails: false });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Unknown action: unknown_action");
+    });
   });
 
   describe("test_results_from_build_id tool", () => {
-    it("should fetch test result details for build and return formatted output", async () => {
+    function getHandler() {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
       if (!call) throw new Error("testplan_show_test_results_from_build_id tool not registered");
-      const [, , , handler] = call;
+      return call[3];
+    }
 
-      (mockTestResultsApi.getTestResultDetailsForBuild as vi.Mock).mockResolvedValue({
-        resultsForGroup: [
+    it("fetches detailed results for every test run and returns formatted output", async () => {
+      const handler = getHandler();
+      (mockTestResultsApi.getTestRuns as Mock).mockResolvedValue([{ id: 100 }, { id: 200 }]);
+      (mockTestResultsApi.getTestResults as Mock)
+        .mockResolvedValueOnce([
           {
-            results: [
-              {
-                id: 1,
-                testCaseTitle: "TestHello",
-                outcome: "Failed",
-                errorMessage: "Assert.Equal() failed",
-                stackTrace: "at TestClass.TestHello() line 42",
-                automatedTestName: "Namespace.TestClass.TestHello",
-                automatedTestStorage: "test.dll",
-                durationInMs: 1500,
-                testRun: { id: "100" },
-              },
-              {
-                id: 2,
-                testCaseTitle: "TestWorld",
-                outcome: "Passed",
-                automatedTestName: "Namespace.TestClass.TestWorld",
-                automatedTestStorage: "test.dll",
-                durationInMs: 200,
-                testRun: { id: "200" },
-              },
-            ],
+            id: 1,
+            testCaseTitle: "TestHello",
+            outcome: "Failed",
+            errorMessage: "Assert.Equal() failed",
+            stackTrace: "at TestClass.TestHello() line 42",
+            automatedTestName: "Namespace.TestClass.TestHello",
+            automatedTestStorage: "test.dll",
+            durationInMs: 1500,
           },
-        ],
-      });
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: 2,
+            testCaseTitle: "TestWorld",
+            outcome: "Passed",
+            automatedTestName: "Namespace.TestClass.TestWorld",
+            automatedTestStorage: "test.dll",
+            durationInMs: 200,
+          },
+        ]);
 
       const result = await handler({ project: "proj1", buildid: 123 });
 
-      expect(mockTestResultsApi.getTestResultDetailsForBuild).toHaveBeenCalledWith("proj1", 123, undefined, undefined, undefined, undefined, true);
+      expect(mockTestResultsApi.getTestRuns).toHaveBeenCalledWith("proj1", "vstfs:///Build/Build/123", undefined, undefined, undefined, undefined, undefined, 0, 1000);
+      expect(mockTestResultsApi.getTestResults).toHaveBeenNthCalledWith(1, "proj1", 100, undefined, 0, 1000, undefined);
+      expect(mockTestResultsApi.getTestResults).toHaveBeenNthCalledWith(2, "proj1", 200, undefined, 0, 1000, undefined);
+      expect(mockTestResultsApi.getTestResultDetailsForBuild).not.toHaveBeenCalled();
       const parsed = JSON.parse(result.content[0].text);
-      expect(parsed).toHaveLength(2);
-      expect(parsed[0].testCaseTitle).toBe("TestHello");
-      expect(parsed[0].errorMessage).toBe("Assert.Equal() failed");
-      expect(parsed[0].stackTrace).toBe("at TestClass.TestHello() line 42");
-      expect(parsed[0].outcome).toBe("Failed");
-      expect(parsed[1].testCaseTitle).toBe("TestWorld");
-      expect(parsed[1].outcome).toBe("Passed");
+      expect(parsed).toEqual([
+        {
+          id: 1,
+          testCaseTitle: "TestHello",
+          outcome: "Failed",
+          errorMessage: "Assert.Equal() failed",
+          stackTrace: "at TestClass.TestHello() line 42",
+          automatedTestName: "Namespace.TestClass.TestHello",
+          automatedTestStorage: "test.dll",
+          durationInMs: 1500,
+          runId: 100,
+        },
+        {
+          id: 2,
+          testCaseTitle: "TestWorld",
+          outcome: "Passed",
+          automatedTestName: "Namespace.TestClass.TestWorld",
+          automatedTestStorage: "test.dll",
+          durationInMs: 200,
+          runId: 200,
+        },
+      ]);
     });
 
-    it("should pass outcome filter expression for server-side filtering", async () => {
-      configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
-      if (!call) throw new Error("testplan_show_test_results_from_build_id tool not registered");
-      const [, , , handler] = call;
-
-      (mockTestResultsApi.getTestResultDetailsForBuild as vi.Mock).mockResolvedValue({
-        resultsForGroup: [],
-      });
+    it("passes validated outcome values for server-side filtering", async () => {
+      const handler = getHandler();
+      (mockTestResultsApi.getTestRuns as Mock).mockResolvedValue([{ id: 100 }]);
+      (mockTestResultsApi.getTestResults as Mock).mockResolvedValue([]);
 
       await handler({ project: "proj1", buildid: 123, outcomes: ["Failed", "Aborted"] });
 
-      expect(mockTestResultsApi.getTestResultDetailsForBuild).toHaveBeenCalledWith(
-        "proj1",
-        123,
-        undefined, // publishContext
-        undefined, // groupBy
-        "Outcome eq Failed,Aborted", // filter expression
-        undefined, // orderby
-        true // shouldIncludeResults
-      );
+      expect(mockTestResultsApi.getTestResults).toHaveBeenCalledWith("proj1", 100, undefined, 0, 1000, [TestOutcome.Failed, TestOutcome.Aborted]);
     });
 
-    it("should handle API errors when fetching test results", async () => {
+    it("rejects unsupported outcomes in the registered schema", () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
       if (!call) throw new Error("testplan_show_test_results_from_build_id tool not registered");
-      const [, , , handler] = call;
-
-      (mockTestResultsApi.getTestResultDetailsForBuild as vi.Mock).mockRejectedValue(new Error("API Error"));
-
-      const result = await handler({ project: "proj1", buildid: 123 });
-      expect(result.isError).toBe(true);
-      expect(result.content[0].text).toContain("Error fetching test results");
-      expect(result.content[0].text).toContain("API Error");
+      const schema = call[2];
+      expect(schema.outcomes.safeParse(["Failed", "Unsupported"]).success).toBe(false);
     });
 
-    it("should return test case titles for all results across multiple groups", async () => {
-      configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
-      if (!call) throw new Error("testplan_show_test_results_from_build_id tool not registered");
-      const [, , , handler] = call;
-
-      // Simulate multiple groups (e.g., grouped by configuration or test suite)
-      (mockTestResultsApi.getTestResultDetailsForBuild as vi.Mock).mockResolvedValue({
-        resultsForGroup: [
-          {
-            groupByValue: "Configuration1",
-            results: [
-              {
-                id: 1,
-                testCaseTitle: "Test Case Alpha",
-                outcome: "Passed",
-                durationInMs: 100,
-              },
-              {
-                id: 2,
-                testCaseTitle: "Test Case Beta",
-                outcome: "Failed",
-                errorMessage: "Assertion failed",
-              },
-            ],
-          },
-          {
-            groupByValue: "Configuration2",
-            results: [
-              {
-                id: 3,
-                testCaseTitle: "Test Case Gamma",
-                outcome: "Passed",
-                durationInMs: 150,
-              },
-            ],
-          },
-        ],
-      });
-
-      const result = await handler({ project: "proj1", buildid: 456 });
-
-      const parsed = JSON.parse(result.content[0].text);
-
-      // Verify all 3 results are present
-      expect(parsed).toHaveLength(3);
-
-      // Explicitly verify each test case title is present and correct
-      expect(parsed[0].testCaseTitle).toBe("Test Case Alpha");
-      expect(parsed[0].id).toBe(1);
-      expect(parsed[1].testCaseTitle).toBe("Test Case Beta");
-      expect(parsed[1].id).toBe(2);
-      expect(parsed[2].testCaseTitle).toBe("Test Case Gamma");
-      expect(parsed[2].id).toBe(3);
-
-      // Verify testCaseTitle field exists in all results
-      parsed.forEach((result: any) => {
-        expect(result).toHaveProperty("testCaseTitle");
-        expect(result.testCaseTitle).toBeTruthy();
-      });
-    });
-
-    it("should handle large result groups without spreading them onto the stack", async () => {
-      configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
-      if (!call) throw new Error("testplan_show_test_results_from_build_id tool not registered");
-      const [, , , handler] = call;
-
-      const largeResults = Array.from({ length: 150_000 }, (_, id) => ({
+    it("pages through all results in a run", async () => {
+      const handler = getHandler();
+      const firstPage = Array.from({ length: 1000 }, (_, id) => ({
         id,
         testCaseTitle: `Test ${id}`,
         outcome: "Passed",
       }));
+      (mockTestResultsApi.getTestRuns as Mock).mockResolvedValue([{ id: 100 }]);
+      (mockTestResultsApi.getTestResults as Mock).mockResolvedValueOnce(firstPage).mockResolvedValueOnce([{ id: 1000, testCaseTitle: "Test 1000", outcome: "Failed" }]);
 
-      (mockTestResultsApi.getTestResultDetailsForBuild as vi.Mock).mockResolvedValue({
-        resultsForGroup: [{ results: largeResults }],
-      });
-
-      const result = await handler({ project: "proj1", buildid: 456 });
-
+      const result = await handler({ project: "proj1", buildid: 123 });
       const parsed = JSON.parse(result.content[0].text);
-      expect(parsed).toHaveLength(largeResults.length);
+      expect(parsed).toHaveLength(1001);
       expect(parsed[0].testCaseTitle).toBe("Test 0");
-      expect(parsed[largeResults.length - 1].testCaseTitle).toBe("Test 149999");
+      expect(parsed[1000]).toMatchObject({ id: 1000, testCaseTitle: "Test 1000", runId: 100 });
+      expect(mockTestResultsApi.getTestResults).toHaveBeenNthCalledWith(2, "proj1", 100, undefined, 1000, 1000, undefined);
     });
 
-    it("should handle empty results groups without errors", async () => {
-      configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
-      if (!call) throw new Error("testplan_show_test_results_from_build_id tool not registered");
-      const [, , , handler] = call;
+    it("pages through all test runs for the build", async () => {
+      const handler = getHandler();
+      const firstPage = Array.from({ length: 1000 }, () => ({}));
+      (mockTestResultsApi.getTestRuns as Mock).mockResolvedValueOnce(firstPage).mockResolvedValueOnce([{ id: 100 }]);
+      (mockTestResultsApi.getTestResults as Mock).mockResolvedValue([]);
 
-      (mockTestResultsApi.getTestResultDetailsForBuild as vi.Mock).mockResolvedValue({
-        resultsForGroup: [
-          {
-            groupByValue: "EmptyGroup",
-            results: [],
-          },
-          {
-            groupByValue: "GroupWithResults",
-            results: [
-              {
-                id: 1,
-                testCaseTitle: "Only Test",
-                outcome: "Passed",
-              },
-            ],
-          },
-        ],
-      });
+      await handler({ project: "proj1", buildid: 123 });
 
-      const result = await handler({ project: "proj1", buildid: 789 });
-
-      const parsed = JSON.parse(result.content[0].text);
-      expect(parsed).toHaveLength(1);
-      expect(parsed[0].testCaseTitle).toBe("Only Test");
+      expect(mockTestResultsApi.getTestRuns).toHaveBeenNthCalledWith(2, "proj1", "vstfs:///Build/Build/123", undefined, undefined, undefined, undefined, undefined, 1000, 1000);
+      expect(mockTestResultsApi.getTestResults).toHaveBeenCalledTimes(1);
     });
 
-    it("should return test case titles when present and handle missing titles gracefully", async () => {
-      configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_build_id");
-      if (!call) throw new Error("testplan_show_test_results_from_build_id tool not registered");
-      const [, , , handler] = call;
-
-      (mockTestResultsApi.getTestResultDetailsForBuild as vi.Mock).mockResolvedValue({
-        resultsForGroup: [
-          {
-            results: [
-              {
-                id: 1,
-                testCaseTitle: "Manual Test Case Title",
-                automatedTestName: "Namespace.TestClass.TestMethod",
-                outcome: "Passed",
-              },
-              {
-                id: 2,
-                testCaseTitle: undefined, // Missing testCaseTitle
-                automatedTestName: "Namespace.TestClass.AnotherTest",
-                outcome: "Failed",
-              },
-              {
-                id: 3,
-                testCaseTitle: "Another Manual Test Case",
-                automatedTestName: "Namespace.TestClass.ThirdTest",
-                outcome: "Passed",
-              },
-            ],
-          },
-        ],
+    it("limits detailed result requests to five concurrent runs", async () => {
+      const handler = getHandler();
+      (mockTestResultsApi.getTestRuns as Mock).mockResolvedValue(Array.from({ length: 12 }, (_, index) => ({ id: index + 1 })));
+      let activeRequests = 0;
+      let maxActiveRequests = 0;
+      (mockTestResultsApi.getTestResults as Mock).mockImplementation(async () => {
+        activeRequests++;
+        maxActiveRequests = Math.max(maxActiveRequests, activeRequests);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        activeRequests--;
+        return [];
       });
 
-      const result = await handler({ project: "proj1", buildid: 999 });
+      await handler({ project: "proj1", buildid: 123 });
 
-      const parsed = JSON.parse(result.content[0].text);
-      expect(parsed).toHaveLength(3);
+      expect(mockTestResultsApi.getTestResults).toHaveBeenCalledTimes(12);
+      expect(maxActiveRequests).toBe(5);
+    });
 
-      // Verify testCaseTitle is present when provided by the API
-      expect(parsed[0]).toHaveProperty("testCaseTitle");
-      expect(parsed[0].testCaseTitle).toBe("Manual Test Case Title");
+    it("returns an empty array when the build has no test runs", async () => {
+      const handler = getHandler();
+      (mockTestResultsApi.getTestRuns as Mock).mockResolvedValue([]);
+      const result = await handler({ project: "proj1", buildid: 123 });
 
-      // When testCaseTitle is undefined, JSON.stringify omits it (expected behavior)
-      // but automatedTestName should still be available
-      expect(parsed[1].id).toBe(2);
-      expect(parsed[1].automatedTestName).toBe("Namespace.TestClass.AnotherTest");
+      expect(JSON.parse(result.content[0].text)).toEqual([]);
+      expect(mockTestResultsApi.getTestResults).not.toHaveBeenCalled();
+    });
 
-      // Third result also has testCaseTitle
-      expect(parsed[2]).toHaveProperty("testCaseTitle");
-      expect(parsed[2].testCaseTitle).toBe("Another Manual Test Case");
+    it("returns an error when fetching test runs fails", async () => {
+      const handler = getHandler();
+      (mockTestResultsApi.getTestRuns as Mock).mockRejectedValue(new Error("API Error"));
+
+      const result = await handler({ project: "proj1", buildid: 123 });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Error fetching test results: API Error");
+    });
+
+    it("returns a fallback error when the API rejects with a non-Error value", async () => {
+      const handler = getHandler();
+      (mockTestResultsApi.getTestRuns as Mock).mockRejectedValue("API Error");
+
+      const result = await handler({ project: "proj1", buildid: 123 });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error fetching test results: Unknown error occurred");
     });
   });
 
   describe("create_test_case tool", () => {
     it("should create test case with proper parameters", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1001,
         fields: {
           "System.Title": "New Test Case",
@@ -969,6 +1178,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "New Test Case",
         steps: "1. Test step 1\n2. Test step 2",
@@ -993,11 +1203,11 @@ describe("configureTestPlanTools", () => {
 
     it("should create test case & expected result with proper parameters", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1001,
         fields: {
           "System.Title": "New Test Case",
@@ -1006,6 +1216,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "New Test Case",
         steps: "1. Test step 1 | Expected result 1\n2. Test step 2 | Expected result 2",
@@ -1030,11 +1241,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle multiple steps in test case", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1002,
         fields: {
           "System.Title": "Multi-step Test Case",
@@ -1042,6 +1253,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Multi-step Test Case",
         steps: "1. Step 1\n2. Step 2",
@@ -1064,13 +1276,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle API errors in test case creation", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockRejectedValue(new Error("API Error"));
+      (mockWitApi.createWorkItem as Mock).mockRejectedValue(new Error("API Error"));
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Failed Test Case",
         steps: "1. Test step",
@@ -1084,11 +1297,11 @@ describe("configureTestPlanTools", () => {
 
     it("should create test case with all optional parameters", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1004,
         fields: {
           "System.Title": "Full Test Case",
@@ -1099,6 +1312,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Full Test Case",
         steps: "1. Step with <special> & 'quotes' and \"double quotes\"",
@@ -1151,11 +1365,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle non-numbered step formats", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1005,
         fields: {
           "System.Title": "Non-numbered Test Case",
@@ -1163,6 +1377,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Non-numbered Test Case",
         steps: "Click the button\nVerify result\n\n3. Numbered step",
@@ -1208,11 +1423,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle empty lines in steps", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1006,
         fields: {
           "System.Title": "Empty Lines Test Case",
@@ -1220,6 +1435,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Empty Lines Test Case",
         steps: "1. First step\n\n\n2. Second step\n   \n3. Third step",
@@ -1243,11 +1459,11 @@ describe("configureTestPlanTools", () => {
 
     it("should create test case without steps", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1007,
         fields: {
           "System.Title": "No Steps Test Case",
@@ -1255,6 +1471,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "No Steps Test Case",
         // no steps parameter
@@ -1288,11 +1505,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle edge case XML characters", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1008,
         fields: {
           "System.Title": "Edge Case XML Test",
@@ -1300,6 +1517,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Edge Case XML Test",
         steps: "1. Test with all XML chars: < > & ' \" and some unicode: \u00A0\u2028\u2029",
@@ -1333,11 +1551,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle empty string steps", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1009,
         fields: {
           "System.Title": "Empty String Steps Test",
@@ -1345,6 +1563,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Empty String Steps Test",
         steps: "",
@@ -1367,11 +1586,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle only whitespace steps", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1010,
         fields: {
           "System.Title": "Whitespace Steps Test",
@@ -1379,6 +1598,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Whitespace Steps Test",
         steps: "   \n\t\n   ",
@@ -1401,11 +1621,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle steps with pipe delimiter for expected results", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1011,
         fields: {
           "System.Title": "Pipe Delimiter Test",
@@ -1413,6 +1633,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Pipe Delimiter Test",
         steps: "1. Navigate to login page|Login page loads successfully\n2. Enter username|Username is accepted in field",
@@ -1451,11 +1672,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle steps without pipe delimiter using default expected result", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1012,
         fields: {
           "System.Title": "Default Expected Result Test",
@@ -1463,6 +1684,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Default Expected Result Test",
         steps: "1. Click the button\n2. Navigate to page",
@@ -1493,11 +1715,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle mixed steps with and without pipe delimiter", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1013,
         fields: {
           "System.Title": "Mixed Delimiter Test",
@@ -1505,6 +1727,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Mixed Delimiter Test",
         steps: "1. Click login button|Login form appears\n2. Enter credentials\n3. Submit form|User is logged in successfully",
@@ -1547,11 +1770,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle empty expected result after pipe delimiter", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1014,
         fields: {
           "System.Title": "Empty Expected Result Test",
@@ -1559,6 +1782,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Empty Expected Result Test",
         steps: "1. Perform action|\n2. Another action|",
@@ -1589,11 +1813,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle multiple pipe characters in expected result", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1015,
         fields: {
           "System.Title": "Multiple Pipes Test",
@@ -1601,6 +1825,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Multiple Pipes Test",
         steps: "1. Check message|Message shows 'Success | Error | Warning'",
@@ -1631,11 +1856,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle whitespace around pipe delimiter", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1016,
         fields: {
           "System.Title": "Whitespace Pipe Test",
@@ -1643,6 +1868,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Whitespace Pipe Test",
         steps: "1. Action with spaces   |   Expected result with spaces   \n2. Another action|\n3. Third action|Expected result",
@@ -1685,11 +1911,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle special characters in expected results", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1017,
         fields: {
           "System.Title": "Special Characters Expected Test",
@@ -1697,6 +1923,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Special Characters Expected Test",
         steps: "1. Test XML chars|Result contains < > & ' \" characters\n2. Test unicode|Result shows unicode: \u00A0\u2028\u2029",
@@ -1735,11 +1962,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle non-numbered steps with pipe delimiter", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 1018,
         fields: {
           "System.Title": "Non-numbered Pipe Test",
@@ -1747,6 +1974,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Non-numbered Pipe Test",
         steps: "Click button|Button is clicked\nVerify result|Result is displayed\nAction without number|Expected without number",
@@ -1789,11 +2017,11 @@ describe("configureTestPlanTools", () => {
 
     it("should create test case with testsWorkItemId relationship", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 2001,
         fields: {
           "System.Title": "Test Case with Link",
@@ -1807,6 +2035,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Test Case with Link",
         steps: "1. Execute test|Test passes",
@@ -1855,11 +2084,11 @@ describe("configureTestPlanTools", () => {
 
     it("should create test case without testsWorkItemId when not provided", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 2002,
         fields: {
           "System.Title": "Test Case without Link",
@@ -1867,6 +2096,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Test Case without Link",
         steps: "1. Execute test|Test passes",
@@ -1874,7 +2104,7 @@ describe("configureTestPlanTools", () => {
       };
       const result = await handler(params);
 
-      const patchDocument = (mockWitApi.createWorkItem as vi.Mock).mock.calls[0][1];
+      const patchDocument = (mockWitApi.createWorkItem as Mock).mock.calls[0][1];
       const relationsPatch = patchDocument.find((patch: { path: string }) => patch.path === "/relations/-");
 
       expect(relationsPatch).toBeUndefined();
@@ -1905,11 +2135,11 @@ describe("configureTestPlanTools", () => {
 
     it("should create test case with testsWorkItemId and all other optional parameters", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_create_test_case");
-      if (!call) throw new Error("testplan_create_test_case tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.createWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.createWorkItem as Mock).mockResolvedValue({
         id: 2003,
         fields: {
           "System.Title": "Complete Test Case with Link",
@@ -1926,6 +2156,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "create" as const,
         project: "proj1",
         title: "Complete Test Case with Link",
         steps: "1. Execute comprehensive test|All tests pass successfully",
@@ -1969,16 +2200,40 @@ describe("configureTestPlanTools", () => {
       );
       expect(result.content[0].text).toContain("Complete Test Case with Link");
     });
+
+    it("should return error when project is missing for create", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "create" as const, title: "Some Test" } as any);
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("project is required for create");
+    });
+
+    it("should return error when title is missing for create", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "create" as const, project: "proj1" } as any);
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("title is required for create");
+    });
   });
 
   describe("update_test_case_steps tool", () => {
     it("should update test case steps with proper parameters", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({
         id: 136717,
         rev: 2,
         fields: {
@@ -1988,6 +2243,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "update_steps" as const,
         id: 136717,
         steps: "1. Updated step 1|Expected result 1\n2. Updated step 2|Expected result 2",
       };
@@ -2012,11 +2268,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle steps with pipe delimiter for expected results", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({
         id: 136718,
         rev: 3,
         fields: {
@@ -2025,6 +2281,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "update_steps" as const,
         id: 136718,
         steps: "1. Login to application|User is logged in successfully\n2. Navigate to dashboard|Dashboard page loads correctly\n3. Perform action|Action completes as expected",
       };
@@ -2057,11 +2314,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle steps without pipe delimiter using default expected result", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({
         id: 136719,
         rev: 2,
         fields: {
@@ -2070,6 +2327,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "update_steps" as const,
         id: 136719,
         steps: "1. Click button\n2. Verify result\n3. Close application",
       };
@@ -2102,11 +2360,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle XML special characters in steps", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({
         id: 136720,
         rev: 2,
         fields: {
@@ -2115,6 +2373,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "update_steps" as const,
         id: 136720,
         steps: "1. Enter text with <special> & 'quotes' and \"double quotes\"|Text is accepted correctly\n2. Submit form|Form submits without errors",
       };
@@ -2139,11 +2398,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle empty or whitespace-only steps", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({
         id: 136721,
         rev: 2,
         fields: {
@@ -2152,6 +2411,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "update_steps" as const,
         id: 136721,
         steps: "1. Valid step\n\n   \n2. Another valid step",
       };
@@ -2176,13 +2436,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle API errors when updating test case steps", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockRejectedValue(new Error("API Error"));
+      (mockWitApi.updateWorkItem as Mock).mockRejectedValue(new Error("API Error"));
 
       const params = {
+        action: "update_steps" as const,
         id: 136722,
         steps: "1. Test step that will fail",
       };
@@ -2193,13 +2454,165 @@ describe("configureTestPlanTools", () => {
       expect(result.content[0].text).toContain("API Error");
     });
 
-    it("should handle mixed numbered and non-numbered steps", async () => {
+    it("should store HTML tags as XML-escaped formatting in step content", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({ id: 200001, rev: 2, fields: {} });
+
+      const params = {
+        action: "update_steps" as const,
+        id: 200001,
+        steps: "1. Click <b>Save</b> button|Button <i>highlights</i> and form submits",
+      };
+      const result = await handler(params);
+
+      expect(mockWitApi.updateWorkItem).toHaveBeenCalledWith(
+        {},
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: "/fields/Microsoft.VSTS.TCM.Steps",
+            value: expect.stringContaining("&lt;b&gt;Save&lt;/b&gt;"),
+          }),
+          expect.objectContaining({
+            path: "/fields/Microsoft.VSTS.TCM.Steps",
+            value: expect.stringContaining("&lt;i&gt;highlights&lt;/i&gt;"),
+          }),
+        ]),
+        200001
+      );
+      expect(result.isError).toBeUndefined();
+    });
+
+    it("should convert Markdown bold and italic to XML-escaped HTML", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({ id: 200002, rev: 2, fields: {} });
+
+      const params = {
+        action: "update_steps" as const,
+        id: 200002,
+        steps: "1. Press **Submit**|Result shows *success* message",
+      };
+      const result = await handler(params);
+
+      expect(mockWitApi.updateWorkItem).toHaveBeenCalledWith(
+        {},
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: "/fields/Microsoft.VSTS.TCM.Steps",
+            value: expect.stringContaining("&lt;b&gt;Submit&lt;/b&gt;"),
+          }),
+          expect.objectContaining({
+            path: "/fields/Microsoft.VSTS.TCM.Steps",
+            value: expect.stringContaining("&lt;i&gt;success&lt;/i&gt;"),
+          }),
+        ]),
+        200002
+      );
+      expect(result.isError).toBeUndefined();
+    });
+
+    it("should convert Markdown inline code to XML-escaped HTML code tags", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({ id: 200003, rev: 2, fields: {} });
+
+      const params = {
+        action: "update_steps" as const,
+        id: 200003,
+        steps: "1. Run `npm install`|Command exits with code `0`",
+      };
+      const result = await handler(params);
+
+      expect(mockWitApi.updateWorkItem).toHaveBeenCalledWith(
+        {},
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: "/fields/Microsoft.VSTS.TCM.Steps",
+            value: expect.stringContaining("&lt;code&gt;npm install&lt;/code&gt;"),
+          }),
+          expect.objectContaining({
+            path: "/fields/Microsoft.VSTS.TCM.Steps",
+            value: expect.stringContaining("&lt;code&gt;0&lt;/code&gt;"),
+          }),
+        ]),
+        200003
+      );
+      expect(result.isError).toBeUndefined();
+    });
+
+    it("should escape non-whitelisted HTML tags", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({ id: 200004, rev: 2, fields: {} });
+
+      const params = {
+        action: "update_steps" as const,
+        id: 200004,
+        steps: "1. Inject <script>alert(1)</script>|Should be escaped",
+      };
+      const result = await handler(params);
+
+      expect(mockWitApi.updateWorkItem).toHaveBeenCalledWith(
+        {},
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: "/fields/Microsoft.VSTS.TCM.Steps",
+            value: expect.stringContaining("&lt;script&gt;alert(1)&lt;/script&gt;"),
+          }),
+        ]),
+        200004
+      );
+      expect(result.isError).toBeUndefined();
+    });
+
+    it("should convert Markdown links to XML-escaped anchor tags", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({ id: 200005, rev: 2, fields: {} });
+
+      const params = {
+        action: "update_steps" as const,
+        id: 200005,
+        steps: "1. Open [Azure Portal](https://portal.azure.com)|Portal loads",
+      };
+      const result = await handler(params);
+
+      expect(mockWitApi.updateWorkItem).toHaveBeenCalledWith(
+        {},
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: "/fields/Microsoft.VSTS.TCM.Steps",
+            value: expect.stringContaining("&lt;a href=&quot;https://portal.azure.com&quot;&gt;Azure Portal&lt;/a&gt;"),
+          }),
+        ]),
+        200005
+      );
+      expect(result.isError).toBeUndefined();
+    });
+
+    it("should handle mixed numbered and non-numbered steps", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({
         id: 136723,
         rev: 2,
         fields: {
@@ -2208,6 +2621,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "update_steps" as const,
         id: 136723,
         steps: "1. Numbered step one|Expected result one\nNon-numbered step\n3. Another numbered step|Expected result three",
       };
@@ -2244,11 +2658,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle multiple pipe characters in expected results", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({
         id: 136724,
         rev: 2,
         fields: {
@@ -2257,6 +2671,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "update_steps" as const,
         id: 136724,
         steps: "1. Check status message|Message shows 'Success | Warning | Error' status options",
       };
@@ -2281,11 +2696,11 @@ describe("configureTestPlanTools", () => {
 
     it("should handle empty expected results after pipe delimiter", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_update_test_case_steps");
-      if (!call) throw new Error("testplan_update_test_case_steps tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
       const [, , , handler] = call;
 
-      (mockWitApi.updateWorkItem as vi.Mock).mockResolvedValue({
+      (mockWitApi.updateWorkItem as Mock).mockResolvedValue({
         id: 136725,
         rev: 2,
         fields: {
@@ -2294,6 +2709,7 @@ describe("configureTestPlanTools", () => {
       });
 
       const params = {
+        action: "update_steps" as const,
         id: 136725,
         steps: "1. Perform action|\n2. Another action|",
       };
@@ -2319,18 +2735,69 @@ describe("configureTestPlanTools", () => {
       );
       expect(result.content[0].text).toContain("Empty Expected Results Test Case");
     });
+
+    it("should return error when id is missing for update_steps", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "update_steps" as const, steps: "1. Step one" } as any);
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("id is required for update_steps");
+    });
+
+    it("should return error when steps is missing for update_steps", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "update_steps" as const, id: 1 } as any);
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("steps is required for update_steps");
+    });
+
+    it("should handle non-Error throws in update_steps and use fallback message", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockWitApi.updateWorkItem as Mock).mockRejectedValue("non-Error string thrown");
+
+      const params = { action: "update_steps" as const, id: 1, steps: "1. step" };
+      const result = await handler(params);
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Unknown error occurred");
+    });
+
+    it("should return error for unknown action", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_case_write");
+      if (!call) throw new Error("testplan_test_case_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "unknown_action" as any });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Unknown action: unknown_action");
+    });
   });
 
   describe("add_test_cases_to_suite tool", () => {
     it("should add test cases to suite with array of IDs", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_add_test_cases_to_suite");
-      if (!call) throw new Error("testplan_add_test_cases_to_suite tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestApi.addTestCasesToSuite as vi.Mock).mockResolvedValue([{ testCase: { id: 1001 } }, { testCase: { id: 1002 } }]);
+      (mockTestApi.addTestCasesToSuite as Mock).mockResolvedValue([{ testCase: { id: 1001 } }, { testCase: { id: 1002 } }]);
 
       const params = {
+        action: "add_test_cases" as const,
         project: "proj1",
         planId: 1,
         suiteId: 2,
@@ -2344,13 +2811,14 @@ describe("configureTestPlanTools", () => {
 
     it("should add test cases to suite with comma-separated string", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_add_test_cases_to_suite");
-      if (!call) throw new Error("testplan_add_test_cases_to_suite tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestApi.addTestCasesToSuite as vi.Mock).mockResolvedValue([{ testCase: { id: 1003 } }, { testCase: { id: 1004 } }]);
+      (mockTestApi.addTestCasesToSuite as Mock).mockResolvedValue([{ testCase: { id: 1003 } }, { testCase: { id: 1004 } }]);
 
       const params = {
+        action: "add_test_cases" as const,
         project: "proj1",
         planId: 1,
         suiteId: 2,
@@ -2364,13 +2832,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle empty results when adding test cases", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_add_test_cases_to_suite");
-      if (!call) throw new Error("testplan_add_test_cases_to_suite tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestApi.addTestCasesToSuite as vi.Mock).mockResolvedValue([]);
+      (mockTestApi.addTestCasesToSuite as Mock).mockResolvedValue([]);
 
       const params = {
+        action: "add_test_cases" as const,
         project: "proj1",
         planId: 1,
         suiteId: 2,
@@ -2383,13 +2852,14 @@ describe("configureTestPlanTools", () => {
 
     it("should handle API errors when adding test cases to suite", async () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider);
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "testplan_add_test_cases_to_suite");
-      if (!call) throw new Error("testplan_add_test_cases_to_suite tool not registered");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
       const [, , , handler] = call;
 
-      (mockTestApi.addTestCasesToSuite as vi.Mock).mockRejectedValue(new Error("API Error"));
+      (mockTestApi.addTestCasesToSuite as Mock).mockRejectedValue(new Error("API Error"));
 
       const params = {
+        action: "add_test_cases" as const,
         project: "proj1",
         planId: 1,
         suiteId: 2,
@@ -2400,6 +2870,65 @@ describe("configureTestPlanTools", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Error adding test cases to suite");
       expect(result.content[0].text).toContain("API Error");
+    });
+
+    it("should handle non-Error throws in add_test_cases and use fallback message", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      (mockTestApi.addTestCasesToSuite as Mock).mockRejectedValue("non-Error string thrown");
+
+      const params = { action: "add_test_cases" as const, project: "proj1", planId: 1, suiteId: 2, testCaseIds: ["1001"] };
+      const result = await handler(params);
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Unknown error occurred");
+    });
+
+    it("should return error when planId is missing for add_test_cases", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "add_test_cases" as const, project: "proj1", suiteId: 2, testCaseIds: ["1001"] } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("planId is required for add_test_cases");
+    });
+
+    it("should return error when suiteId is missing for add_test_cases", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "add_test_cases" as const, project: "proj1", planId: 1, testCaseIds: ["1001"] } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("suiteId is required for add_test_cases");
+    });
+
+    it("should return error when testCaseIds is missing for add_test_cases", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "add_test_cases" as const, project: "proj1", planId: 1, suiteId: 2 } as any);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("testCaseIds is required for add_test_cases");
+    });
+
+    it("should return error for unknown action", async () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "testplan_test_suite_write");
+      if (!call) throw new Error("testplan_test_suite_write tool not registered");
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "unknown_action" as any, project: "proj1" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Unknown action: unknown_action");
     });
   });
 });

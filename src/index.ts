@@ -7,14 +7,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { getBearerHandler, getPersonalAccessTokenHandler, WebApi } from "azure-devops-node-api";
 import yargs from "yargs";
-import { hideBin } from "yargs/helpers";
 
-import { createAuthenticator } from "./auth.js";
+import { createAuthenticator, installPatFetchInterceptor } from "./auth.js";
 import { logger } from "./logger.js";
 import { getOrgTenant } from "./org-tenants.js";
 //import { configurePrompts } from "./prompts.js";
 import { configureAllTools } from "./tools.js";
 import { UserAgentComposer } from "./useragent.js";
+import { getCliArgs } from "./utils.js";
 import { packageVersion } from "./version.js";
 import { DomainsManager } from "./shared/domains.js";
 
@@ -26,7 +26,7 @@ const defaultAuthenticationType = isGitHubCodespaceEnv() ? "azcli" : "interactiv
 
 /**
  * Extract the organization/collection name from a base URL.
- * E.g. "https://azuredo.lfnet.se/tfs/Lansforsakringar" -> "Lansforsakringar"
+ * E.g. "https://azuredo.example.com/tfs/MyCollection" -> "MyCollection"
  *      "https://dev.azure.com/MyOrg" -> "MyOrg"
  */
 function extractOrgFromUrl(url: string): string {
@@ -39,7 +39,7 @@ function extractOrgFromUrl(url: string): string {
 }
 
 // Parse command line arguments using yargs
-const argv = yargs(hideBin(process.argv))
+const argv = yargs(getCliArgs())
   .scriptName("azure-devops-mcp")
   .usage("Usage: $0 [organization] [options]")
   .version(packageVersion)
@@ -141,28 +141,15 @@ async function main() {
   server.server.oninitialized = () => {
     userAgentComposer.appendMcpClientInfo(server.server.getClientVersion());
   };
-  const tenantId = isOnPrem ? argv.tenant : ((await getOrgTenant(orgName)) ?? argv.tenant);
+  const tenantId = argv.tenant ?? (isOnPrem ? undefined : await getOrgTenant(orgName));
   const authenticator = createAuthenticator(argv.authentication, tenantId);
 
   if (argv.authentication === "pat") {
-    const rawPat = await authenticator();
-    // Build the Basic auth value from the raw PAT: base64(":token")
-    const basicValue = Buffer.from(`:${rawPat}`).toString("base64");
-    const _originalFetch = globalThis.fetch;
-    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.headers) {
-        const headers = new Headers(init.headers as HeadersInit);
-        if (headers.get("Authorization")?.startsWith("Bearer ")) {
-          headers.set("Authorization", `Basic ${basicValue}`);
-          init = { ...init, headers };
-        }
-      }
-      return _originalFetch(input, init);
-    };
+    installPatFetchInterceptor(await authenticator(), isOnPrem ? new URL(orgUrl).origin : undefined);
     logger.debug("PAT mode: global fetch interceptor installed to rewrite Bearer -> Basic auth headers");
   }
 
-  // removing prompts untill further notice
+  // removing prompts until further notice
   // configurePrompts(server);
 
   configureAllTools(server, authenticator, getAzureDevOpsClient(authenticator, userAgentComposer, argv.authentication), () => userAgentComposer.userAgent, enabledDomains);

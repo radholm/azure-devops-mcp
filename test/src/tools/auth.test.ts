@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
@@ -35,7 +35,7 @@ describe("auth functions", () => {
   describe("getCurrentUserDetails", () => {
     it("should fetch current user details with correct parameters", async () => {
       // Mock token provider
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock fetch response
       const mockUserData = {
@@ -46,7 +46,7 @@ describe("auth functions", () => {
         },
       };
 
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(mockUserData),
       });
@@ -66,10 +66,10 @@ describe("auth functions", () => {
     });
 
     it("should handle HTTP error responses correctly", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       const errorData = { message: "Unauthorized" };
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: false,
         status: 401,
         json: vi.fn().mockResolvedValue(errorData),
@@ -79,9 +79,9 @@ describe("auth functions", () => {
     });
 
     it("should handle network errors correctly", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
-      (global.fetch as vi.Mock).mockRejectedValue(new Error("Network error"));
+      (global.fetch as Mock).mockRejectedValue(new Error("Network error"));
 
       await expect(getCurrentUserDetails(tokenProvider, connectionProvider, userAgentProvider)).rejects.toThrow("Network error");
     });
@@ -90,7 +90,7 @@ describe("auth functions", () => {
   describe("searchIdentities", () => {
     it("should search identities with correct parameters and return expected result", async () => {
       // Mock token provider
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock fetch response
       const mockIdentities = {
@@ -108,7 +108,7 @@ describe("auth functions", () => {
         ],
       };
 
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(mockIdentities),
       });
@@ -127,10 +127,10 @@ describe("auth functions", () => {
     });
 
     it("should handle HTTP error responses correctly", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock failed HTTP response
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: false,
         status: 404,
         text: vi.fn().mockResolvedValue("Not Found"),
@@ -140,17 +140,17 @@ describe("auth functions", () => {
     });
 
     it("should handle network errors correctly", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
-      (global.fetch as vi.Mock).mockRejectedValue(new Error("Network timeout"));
+      (global.fetch as Mock).mockRejectedValue(new Error("Network timeout"));
 
       await expect(searchIdentities("test@example.com", tokenProvider, connectionProvider, userAgentProvider)).rejects.toThrow("Network timeout");
     });
 
     it("should properly encode search filter in URL", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue({ value: [] }),
       });
@@ -167,7 +167,7 @@ describe("auth functions", () => {
   describe("getUserIdFromEmail", () => {
     it("should return user ID from email with correct parameters", async () => {
       // Mock token provider
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock fetch response with single user
       const mockIdentities = {
@@ -180,7 +180,7 @@ describe("auth functions", () => {
         ],
       };
 
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(mockIdentities),
       });
@@ -199,7 +199,7 @@ describe("auth functions", () => {
     });
 
     it("should return first user ID when multiple users found", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       const mockIdentities = {
         value: [
@@ -216,7 +216,7 @@ describe("auth functions", () => {
         ],
       };
 
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(mockIdentities),
       });
@@ -227,10 +227,10 @@ describe("auth functions", () => {
     });
 
     it("should throw error when no users found", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock empty response
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue({ value: [] }),
       });
@@ -239,10 +239,10 @@ describe("auth functions", () => {
     });
 
     it("should throw error when null response", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock null response
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(null),
       });
@@ -251,7 +251,7 @@ describe("auth functions", () => {
     });
 
     it("should throw error when user has no ID", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock response with user without ID
       const mockIdentities = {
@@ -264,7 +264,7 @@ describe("auth functions", () => {
         ],
       };
 
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(mockIdentities),
       });
@@ -275,10 +275,10 @@ describe("auth functions", () => {
     });
 
     it("should handle HTTP error responses correctly", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock failed HTTP response
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: false,
         status: 403,
         text: vi.fn().mockResolvedValue("Forbidden"),
@@ -288,15 +288,15 @@ describe("auth functions", () => {
     });
 
     it("should handle network errors correctly", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
-      (global.fetch as vi.Mock).mockRejectedValue(new Error("Connection refused"));
+      (global.fetch as Mock).mockRejectedValue(new Error("Connection refused"));
 
       await expect(getUserIdFromEmail("test@example.com", tokenProvider, connectionProvider, userAgentProvider)).rejects.toThrow("Connection refused");
     });
 
     it("should work with unique names as well as emails", async () => {
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       const mockIdentities = {
         value: [
@@ -308,7 +308,7 @@ describe("auth functions", () => {
         ],
       };
 
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(mockIdentities),
       });

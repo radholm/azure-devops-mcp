@@ -2,77 +2,38 @@
 // Licensed under the MIT License.
 
 import { AzureCliCredential, ChainedTokenCredential, DefaultAzureCredential, TokenCredential } from "@azure/identity";
-import { AccountInfo, AuthenticationResult, PublicClientApplication } from "@azure/msal-node";
-import open from "open";
 import { logger } from "./logger.js";
+import { azureDevOpsScopes, OAuthAuthenticator } from "./oauth.js";
 
-const scopes = ["499b84ac-1321-427f-aa17-267ca6975798/.default"];
+const patAllowedHosts = new Set(["dev.azure.com", "vssps.dev.azure.com", "almsearch.dev.azure.com"]);
 
-class OAuthAuthenticator {
-  static clientId = "0d50963b-7bb9-4fe7-94c7-a99af00b5136";
-  static defaultAuthority = "https://login.microsoftonline.com/common";
-  static zeroTenantId = "00000000-0000-0000-0000-000000000000";
+function isPatAllowedHost(hostname: string): boolean {
+  const normalizedHostname = hostname.toLowerCase();
+  return patAllowedHosts.has(normalizedHostname) || normalizedHostname.endsWith(".visualstudio.com");
+}
 
-  private accountId: AccountInfo | null;
-  private publicClientApp: PublicClientApplication;
+function installPatFetchInterceptor(rawPat: string, onPremOrigin?: string): void {
+  const originalFetch = globalThis.fetch;
+  const basicValue = Buffer.from(`:${rawPat}`).toString("base64");
+  const patBearerValue = `Bearer ${rawPat}`;
 
-  constructor(tenantId?: string) {
-    this.accountId = null;
-
-    let authority = OAuthAuthenticator.defaultAuthority;
-    if (tenantId && tenantId !== OAuthAuthenticator.zeroTenantId) {
-      authority = `https://login.microsoftonline.com/${tenantId}`;
-      logger.debug(`OAuthAuthenticator: Using tenant-specific authority for tenantId='${tenantId}'`);
-    } else {
-      logger.debug(`OAuthAuthenticator: Using default common authority`);
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (headers.get("Authorization") !== patBearerValue) {
+      return originalFetch(input, init);
     }
 
-    this.publicClientApp = new PublicClientApplication({
-      auth: {
-        clientId: OAuthAuthenticator.clientId,
-        authority,
-      },
-    });
-    logger.debug(`OAuthAuthenticator: Initialized with clientId='${OAuthAuthenticator.clientId}'`);
-  }
-
-  public async getToken(): Promise<string> {
-    let authResult: AuthenticationResult | null = null;
-    if (this.accountId) {
-      logger.debug(`OAuthAuthenticator: Attempting silent token acquisition for cached account`);
-      try {
-        authResult = await this.publicClientApp.acquireTokenSilent({
-          scopes,
-          account: this.accountId,
-        });
-        logger.debug(`OAuthAuthenticator: Successfully acquired token silently`);
-      } catch (error) {
-        logger.debug(`OAuthAuthenticator: Silent token acquisition failed: ${error instanceof Error ? error.message : String(error)}`);
-        authResult = null;
-      }
-    } else {
-      logger.debug(`OAuthAuthenticator: No cached account available, interactive auth required`);
-    }
-    if (!authResult) {
-      logger.debug(`OAuthAuthenticator: Starting interactive token acquisition`);
-      authResult = await this.publicClientApp.acquireTokenInteractive({
-        scopes,
-        openBrowser: async (url) => {
-          logger.debug(`OAuthAuthenticator: Opening browser for authentication`);
-          open(url);
-        },
-      });
-      this.accountId = authResult.account;
-      logger.debug(`OAuthAuthenticator: Successfully acquired token interactively, account cached`);
+    const requestUrl = new URL(input instanceof Request ? input.url : input.toString());
+    if (requestUrl.protocol !== "https:" || !(onPremOrigin ? requestUrl.origin === onPremOrigin : isPatAllowedHost(requestUrl.hostname))) {
+      throw new Error(`Refusing to send a Personal Access Token to untrusted destination '${requestUrl.origin}'`);
     }
 
-    if (!authResult.accessToken) {
-      logger.error(`OAuthAuthenticator: Authentication result contains no access token`);
-      throw new Error("Failed to obtain Azure DevOps OAuth token.");
+    headers.set("Authorization", `Basic ${basicValue}`);
+    if (input instanceof Request) {
+      return originalFetch(new Request(input, { ...init, headers }));
     }
-    logger.debug(`OAuthAuthenticator: Token obtained successfully`);
-    return authResult.accessToken;
-  }
+    return originalFetch(input, { ...init, headers });
+  };
 }
 
 function createAuthenticator(type: string, tenantId?: string): () => Promise<string> {
@@ -119,7 +80,7 @@ function createAuthenticator(type: string, tenantId?: string): () => Promise<str
         credential = new ChainedTokenCredential(azureCliCredential, credential);
       }
       return async () => {
-        const result = await credential.getToken(scopes);
+        const result = await credential.getToken(azureDevOpsScopes);
         if (!result) {
           logger.error(`${type}: Failed to obtain token - credential.getToken returned null/undefined`);
           throw new Error("Failed to obtain Azure DevOps token. Ensure you have Azure CLI logged or use interactive type of authentication.");
@@ -136,4 +97,4 @@ function createAuthenticator(type: string, tenantId?: string): () => Promise<str
       };
   }
 }
-export { createAuthenticator };
+export { createAuthenticator, installPatFetchInterceptor };

@@ -6,11 +6,6 @@ import { getEnumKeys } from "../../src/utils.js";
 import { DefinitionQueryOrder, BuildQueryOrder, StageUpdateType } from "azure-devops-node-api/interfaces/BuildInterfaces.js";
 import { ReleaseDefinitionExpands, ReleaseDefinitionQueryOrder, ReleaseStatus, ReleaseQueryOrder, ReleaseExpands } from "azure-devops-node-api/interfaces/ReleaseInterfaces.js";
 
-interface EnumSchema {
-  type: string;
-  enum: string[];
-}
-
 describe("Enum Schema Generation", () => {
   describe("getEnumKeys utility", () => {
     it("should extract string keys from numeric enums", () => {
@@ -27,7 +22,7 @@ describe("Enum Schema Generation", () => {
   describe("String enum schemas", () => {
     it("should generate string type schema for DefinitionQueryOrder", () => {
       const schema = z.enum(getEnumKeys(DefinitionQueryOrder) as [string, ...string[]]);
-      const jsonSchema = z.toJSONSchema(schema) as EnumSchema;
+      const jsonSchema = z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
       expect(jsonSchema.type).toBe("string");
       expect(jsonSchema.enum).toEqual(["None", "LastModifiedAscending", "LastModifiedDescending", "DefinitionNameAscending", "DefinitionNameDescending"]);
@@ -35,7 +30,7 @@ describe("Enum Schema Generation", () => {
 
     it("should generate string type schema for BuildQueryOrder", () => {
       const schema = z.enum(getEnumKeys(BuildQueryOrder) as [string, ...string[]]);
-      const jsonSchema = z.toJSONSchema(schema) as EnumSchema;
+      const jsonSchema = z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
       expect(jsonSchema.type).toBe("string");
       expect(jsonSchema.enum).toEqual(["FinishTimeAscending", "FinishTimeDescending", "QueueTimeDescending", "QueueTimeAscending", "StartTimeDescending", "StartTimeAscending"]);
@@ -43,7 +38,7 @@ describe("Enum Schema Generation", () => {
 
     it("should generate string type schema for StageUpdateType", () => {
       const schema = z.enum(getEnumKeys(StageUpdateType) as [string, ...string[]]);
-      const jsonSchema = z.toJSONSchema(schema) as EnumSchema;
+      const jsonSchema = z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
       expect(jsonSchema.type).toBe("string");
       expect(jsonSchema.enum).toEqual(["Cancel", "Retry", "Run"]);
@@ -51,7 +46,7 @@ describe("Enum Schema Generation", () => {
 
     it("should generate string type schema for ReleaseDefinitionExpands", () => {
       const schema = z.enum(getEnumKeys(ReleaseDefinitionExpands) as [string, ...string[]]);
-      const jsonSchema = z.toJSONSchema(schema) as EnumSchema;
+      const jsonSchema = z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
       expect(jsonSchema.type).toBe("string");
       expect(jsonSchema.enum).toEqual(["None", "Environments", "Artifacts", "Triggers", "Variables", "Tags", "LastRelease"]);
@@ -59,7 +54,7 @@ describe("Enum Schema Generation", () => {
 
     it("should generate string type schema for ReleaseDefinitionQueryOrder", () => {
       const schema = z.enum(getEnumKeys(ReleaseDefinitionQueryOrder) as [string, ...string[]]);
-      const jsonSchema = z.toJSONSchema(schema) as EnumSchema;
+      const jsonSchema = z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
       expect(jsonSchema.type).toBe("string");
       expect(jsonSchema.enum).toEqual(["IdAscending", "IdDescending", "NameAscending", "NameDescending"]);
@@ -67,7 +62,7 @@ describe("Enum Schema Generation", () => {
 
     it("should generate string type schema for ReleaseStatus", () => {
       const schema = z.enum(getEnumKeys(ReleaseStatus) as [string, ...string[]]);
-      const jsonSchema = z.toJSONSchema(schema) as EnumSchema;
+      const jsonSchema = z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
       expect(jsonSchema.type).toBe("string");
       expect(jsonSchema.enum).toEqual(["Undefined", "Draft", "Active", "Abandoned"]);
@@ -75,7 +70,7 @@ describe("Enum Schema Generation", () => {
 
     it("should generate string type schema for ReleaseQueryOrder", () => {
       const schema = z.enum(getEnumKeys(ReleaseQueryOrder) as [string, ...string[]]);
-      const jsonSchema = z.toJSONSchema(schema) as EnumSchema;
+      const jsonSchema = z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
       expect(jsonSchema.type).toBe("string");
       expect(jsonSchema.enum).toEqual(["Descending", "Ascending"]);
@@ -83,7 +78,7 @@ describe("Enum Schema Generation", () => {
 
     it("should generate string type schema for ReleaseExpands", () => {
       const schema = z.enum(getEnumKeys(ReleaseExpands) as [string, ...string[]]);
-      const jsonSchema = z.toJSONSchema(schema) as EnumSchema;
+      const jsonSchema = z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
       expect(jsonSchema.type).toBe("string");
       expect(jsonSchema.enum).toEqual(["None", "Environments", "Artifacts", "Approvals", "ManualInterventions", "Variables", "Tags"]);

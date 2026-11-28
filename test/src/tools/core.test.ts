@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
@@ -10,8 +10,8 @@ type TokenProviderMock = () => Promise<string>;
 type ConnectionProviderMock = () => Promise<WebApi>;
 
 interface CoreApiMock {
-  getTeams: vi.Mock;
-  getProjects: vi.Mock;
+  getTeams: Mock;
+  getProjects: Mock;
 }
 
 describe("configureCoreTools", () => {
@@ -19,7 +19,7 @@ describe("configureCoreTools", () => {
   let tokenProvider: TokenProviderMock;
   let connectionProvider: ConnectionProviderMock;
   let userAgentProvider: () => string;
-  let mockConnection: { getCoreApi: vi.Mock };
+  let mockConnection: { getCoreApi: Mock };
   let mockCoreApi: CoreApiMock;
 
   beforeEach(() => {
@@ -42,7 +42,7 @@ describe("configureCoreTools", () => {
   describe("tool registration", () => {
     it("registers core tools on the server", () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      expect(server.tool as vi.Mock).toHaveBeenCalled();
+      expect(server.tool as Mock).toHaveBeenCalled();
     });
   });
 
@@ -50,12 +50,12 @@ describe("configureCoreTools", () => {
     it("should call getProjects API with the correct parameters and return the expected result", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
 
       if (!call) throw new Error("core_list_projects tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockResolvedValue([
+      (mockCoreApi.getProjects as Mock).mockResolvedValue([
         {
           id: "eb6e4656-77fc-42a1-9181-4c6d8e9da5d1",
           name: "Fabrikam-Fiber-TFVC",
@@ -123,13 +123,13 @@ describe("configureCoreTools", () => {
     it("should handle API errors correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
 
       if (!call) throw new Error("core_list_projects tool not registered");
       const [, , , handler] = call;
 
       const testError = new Error("API connection failed");
-      (mockCoreApi.getProjects as vi.Mock).mockRejectedValue(testError);
+      (mockCoreApi.getProjects as Mock).mockRejectedValue(testError);
 
       const params = {
         stateFilter: "wellFormed",
@@ -148,12 +148,12 @@ describe("configureCoreTools", () => {
     it("should handle null API results correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
 
       if (!call) throw new Error("core_list_projects tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockResolvedValue(null);
+      (mockCoreApi.getProjects as Mock).mockResolvedValue(null);
 
       const params = {
         stateFilter: "wellFormed",
@@ -172,12 +172,12 @@ describe("configureCoreTools", () => {
     it("should handle unknown error type correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
 
       if (!call) throw new Error("core_list_projects tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockRejectedValue("string error");
+      (mockCoreApi.getProjects as Mock).mockRejectedValue("string error");
 
       const params = {
         stateFilter: "wellFormed",
@@ -196,12 +196,12 @@ describe("configureCoreTools", () => {
     it("should filter projects by name when projectNameFilter is provided", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
 
       if (!call) throw new Error("core_list_projects tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockResolvedValue([
+      (mockCoreApi.getProjects as Mock).mockResolvedValue([
         {
           id: "eb6e4656-77fc-42a1-9181-4c6d8e9da5d1",
           name: "Fabrikam-Fiber-TFVC",
@@ -245,12 +245,12 @@ describe("configureCoreTools", () => {
     it("should handle case-insensitive filtering", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_projects");
 
       if (!call) throw new Error("core_list_projects tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockResolvedValue([
+      (mockCoreApi.getProjects as Mock).mockResolvedValue([
         {
           id: "eb6e4656-77fc-42a1-9181-4c6d8e9da5d1",
           name: "Fabrikam-Fiber-TFVC",
@@ -286,12 +286,12 @@ describe("configureCoreTools", () => {
     it("should call getTeams API with the correct parameters and return the expected result", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
 
       if (!call) throw new Error("core_list_project_teams tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getTeams as vi.Mock).mockResolvedValue([
+      (mockCoreApi.getTeams as Mock).mockResolvedValue([
         {
           id: "564e8204-a90b-4432-883b-d4363c6125ca",
           name: "Quality assurance",
@@ -347,13 +347,13 @@ describe("configureCoreTools", () => {
     it("should handle API errors correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
 
       if (!call) throw new Error("core_list_project_teams tool not registered");
       const [, , , handler] = call;
 
       const testError = new Error("Team not found");
-      (mockCoreApi.getTeams as vi.Mock).mockRejectedValue(testError);
+      (mockCoreApi.getTeams as Mock).mockRejectedValue(testError);
 
       const params = {
         project: "eb6e4656-77fc-42a1-9181-4c6d8e9da5d1",
@@ -372,12 +372,12 @@ describe("configureCoreTools", () => {
     it("should handle null API results correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
 
       if (!call) throw new Error("core_list_project_teams tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getTeams as vi.Mock).mockResolvedValue(null);
+      (mockCoreApi.getTeams as Mock).mockResolvedValue(null);
 
       const params = {
         project: "eb6e4656-77fc-42a1-9181-4c6d8e9da5d1",
@@ -396,12 +396,12 @@ describe("configureCoreTools", () => {
     it("should handle unknown error type correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
 
       if (!call) throw new Error("core_list_project_teams tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getTeams as vi.Mock).mockRejectedValue("string error");
+      (mockCoreApi.getTeams as Mock).mockRejectedValue("string error");
 
       const params = {
         project: "eb6e4656-77fc-42a1-9181-4c6d8e9da5d1",
@@ -420,27 +420,27 @@ describe("configureCoreTools", () => {
     it("should elicit project when project is not provided and user accepts", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
       if (!call) throw new Error("core_list_project_teams tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockResolvedValue([
+      (mockCoreApi.getProjects as Mock).mockResolvedValue([
         { id: "proj-1", name: "ProjectAlpha" },
         { id: "proj-2", name: "ProjectBeta" },
       ]);
 
-      ((server as unknown as { server: { elicitInput: vi.Mock } }).server.elicitInput as vi.Mock).mockResolvedValue({
+      ((server as unknown as { server: { elicitInput: Mock } }).server.elicitInput as Mock).mockResolvedValue({
         action: "accept",
         content: { project: "ProjectAlpha" },
       });
 
-      (mockCoreApi.getTeams as vi.Mock).mockResolvedValue([{ id: "team-1", name: "Team One" }]);
+      (mockCoreApi.getTeams as Mock).mockResolvedValue([{ id: "team-1", name: "Team One" }]);
 
       const params = { project: undefined, mine: undefined, top: undefined, skip: undefined };
       const result = await handler(params);
 
       expect(mockCoreApi.getProjects).toHaveBeenCalledWith("wellFormed", 100, 0, undefined, false);
-      expect((server as unknown as { server: { elicitInput: vi.Mock } }).server.elicitInput).toHaveBeenCalled();
+      expect((server as unknown as { server: { elicitInput: Mock } }).server.elicitInput).toHaveBeenCalled();
       expect(mockCoreApi.getTeams).toHaveBeenCalledWith("ProjectAlpha", undefined, undefined, undefined, false);
       expect(result.content[0].text).toContain("Team One");
       expect(result.isError).toBeUndefined();
@@ -449,13 +449,13 @@ describe("configureCoreTools", () => {
     it("should return cancellation message when user declines elicitation", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
       if (!call) throw new Error("core_list_project_teams tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockResolvedValue([{ id: "proj-1", name: "ProjectAlpha" }]);
+      (mockCoreApi.getProjects as Mock).mockResolvedValue([{ id: "proj-1", name: "ProjectAlpha" }]);
 
-      ((server as unknown as { server: { elicitInput: vi.Mock } }).server.elicitInput as vi.Mock).mockResolvedValue({
+      ((server as unknown as { server: { elicitInput: Mock } }).server.elicitInput as Mock).mockResolvedValue({
         action: "decline",
       });
 
@@ -469,22 +469,22 @@ describe("configureCoreTools", () => {
     it("should fall back to project id when name is missing in elicitation options", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
       if (!call) throw new Error("core_list_project_teams tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockResolvedValue([
+      (mockCoreApi.getProjects as Mock).mockResolvedValue([
         { id: "proj-1", name: undefined },
         { id: undefined, name: undefined },
       ]);
 
-      const elicitMock = (server as unknown as { server: { elicitInput: vi.Mock } }).server.elicitInput as vi.Mock;
+      const elicitMock = (server as unknown as { server: { elicitInput: Mock } }).server.elicitInput as Mock;
       elicitMock.mockResolvedValue({
         action: "accept",
         content: { project: "proj-1" },
       });
 
-      (mockCoreApi.getTeams as vi.Mock).mockResolvedValue([{ id: "team-1", name: "Team One" }]);
+      (mockCoreApi.getTeams as Mock).mockResolvedValue([{ id: "team-1", name: "Team One" }]);
 
       const params = { project: undefined, mine: undefined, top: undefined, skip: undefined };
       const result = await handler(params);
@@ -504,16 +504,16 @@ describe("configureCoreTools", () => {
     it("should return error when no projects are available for elicitation", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_list_project_teams");
       if (!call) throw new Error("core_list_project_teams tool not registered");
       const [, , , handler] = call;
 
-      (mockCoreApi.getProjects as vi.Mock).mockResolvedValue([]);
+      (mockCoreApi.getProjects as Mock).mockResolvedValue([]);
 
       const params = { project: undefined, mine: undefined, top: undefined, skip: undefined };
       const result = await handler(params);
 
-      expect((server as unknown as { server: { elicitInput: vi.Mock } }).server.elicitInput).not.toHaveBeenCalled();
+      expect((server as unknown as { server: { elicitInput: Mock } }).server.elicitInput).not.toHaveBeenCalled();
       expect(mockCoreApi.getTeams).not.toHaveBeenCalled();
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toBe("No projects found to select from.");
@@ -533,19 +533,19 @@ describe("configureCoreTools", () => {
     it("should fetch identity IDs with correct parameters and return expected result", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
       if (!call) throw new Error("core_get_identity_ids tool not registered");
       const [, , , handler] = call;
 
       // Mock token provider
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
 
       // Mock connection with serverUrl
       const mockConnectionWithUrl = {
         ...mockConnection,
         serverUrl: "https://dev.azure.com/test-org",
       };
-      (connectionProvider as vi.Mock).mockResolvedValue(mockConnectionWithUrl);
+      (connectionProvider as Mock).mockResolvedValue(mockConnectionWithUrl);
 
       // Mock fetch response
       const mockIdentities = {
@@ -563,7 +563,7 @@ describe("configureCoreTools", () => {
         ],
       };
 
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(mockIdentities),
       });
@@ -599,19 +599,19 @@ describe("configureCoreTools", () => {
     it("should handle HTTP error responses correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
       if (!call) throw new Error("core_get_identity_ids tool not registered");
       const [, , , handler] = call;
 
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
       const mockConnectionWithUrl = {
         ...mockConnection,
         serverUrl: "https://dev.azure.com/test-org",
       };
-      (connectionProvider as vi.Mock).mockResolvedValue(mockConnectionWithUrl);
+      (connectionProvider as Mock).mockResolvedValue(mockConnectionWithUrl);
 
       // Mock failed HTTP response
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: false,
         status: 404,
         text: vi.fn().mockResolvedValue("Not Found"),
@@ -627,19 +627,19 @@ describe("configureCoreTools", () => {
     it("should handle empty results correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
       if (!call) throw new Error("core_get_identity_ids tool not registered");
       const [, , , handler] = call;
 
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
       const mockConnectionWithUrl = {
         ...mockConnection,
         serverUrl: "https://dev.azure.com/test-org",
       };
-      (connectionProvider as vi.Mock).mockResolvedValue(mockConnectionWithUrl);
+      (connectionProvider as Mock).mockResolvedValue(mockConnectionWithUrl);
 
       // Mock empty response
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue({ value: [] }),
       });
@@ -654,19 +654,19 @@ describe("configureCoreTools", () => {
     it("should handle null response correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
       if (!call) throw new Error("core_get_identity_ids tool not registered");
       const [, , , handler] = call;
 
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
       const mockConnectionWithUrl = {
         ...mockConnection,
         serverUrl: "https://dev.azure.com/test-org",
       };
-      (connectionProvider as vi.Mock).mockResolvedValue(mockConnectionWithUrl);
+      (connectionProvider as Mock).mockResolvedValue(mockConnectionWithUrl);
 
       // Mock null response
-      (global.fetch as vi.Mock).mockResolvedValue({
+      (global.fetch as Mock).mockResolvedValue({
         ok: true,
         json: vi.fn().mockResolvedValue(null),
       });
@@ -681,19 +681,19 @@ describe("configureCoreTools", () => {
     it("should handle network errors correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
       if (!call) throw new Error("core_get_identity_ids tool not registered");
       const [, , , handler] = call;
 
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
       const mockConnectionWithUrl = {
         ...mockConnection,
         serverUrl: "https://dev.azure.com/test-org",
       };
-      (connectionProvider as vi.Mock).mockResolvedValue(mockConnectionWithUrl);
+      (connectionProvider as Mock).mockResolvedValue(mockConnectionWithUrl);
 
       // Mock network error
-      (global.fetch as vi.Mock).mockRejectedValue(new Error("Network error"));
+      (global.fetch as Mock).mockRejectedValue(new Error("Network error"));
 
       const params = { searchFilter: "test@example.com" };
       const result = await handler(params);
@@ -705,19 +705,19 @@ describe("configureCoreTools", () => {
     it("should handle unknown error types correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
       if (!call) throw new Error("core_get_identity_ids tool not registered");
       const [, , , handler] = call;
 
-      (tokenProvider as vi.Mock).mockResolvedValue("fake-token");
+      (tokenProvider as Mock).mockResolvedValue("fake-token");
       const mockConnectionWithUrl = {
         ...mockConnection,
         serverUrl: "https://dev.azure.com/test-org",
       };
-      (connectionProvider as vi.Mock).mockResolvedValue(mockConnectionWithUrl);
+      (connectionProvider as Mock).mockResolvedValue(mockConnectionWithUrl);
 
       // Mock unknown error type (not an Error instance)
-      (global.fetch as vi.Mock).mockRejectedValue("string error");
+      (global.fetch as Mock).mockRejectedValue("string error");
 
       const params = { searchFilter: "test@example.com" };
       const result = await handler(params);
@@ -729,12 +729,12 @@ describe("configureCoreTools", () => {
     it("should handle token provider errors correctly", async () => {
       configureCoreTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "core_get_identity_ids");
       if (!call) throw new Error("core_get_identity_ids tool not registered");
       const [, , , handler] = call;
 
       // Mock token provider error
-      (tokenProvider as vi.Mock).mockRejectedValue(new Error("Token acquisition failed"));
+      (tokenProvider as Mock).mockRejectedValue(new Error("Token acquisition failed"));
 
       const params = { searchFilter: "test@example.com" };
       const result = await handler(params);

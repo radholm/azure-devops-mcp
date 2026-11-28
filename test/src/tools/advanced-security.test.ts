@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
@@ -6,21 +6,22 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebApi } from "azure-devops-node-api";
 import { Alert, AlertType, AlertValidityStatus, Confidence, Severity, State } from "azure-devops-node-api/interfaces/AlertInterfaces";
 import { PagedList } from "azure-devops-node-api/interfaces/common/VSSInterfaces";
+import { z } from "zod";
 import { configureAdvSecTools } from "../../../src/tools/advanced-security";
 
 type TokenProviderMock = () => Promise<string>;
 type ConnectionProviderMock = () => Promise<WebApi>;
 
 interface AlertApiMock {
-  getAlerts: vi.Mock;
-  getAlert: vi.Mock;
+  getAlerts: Mock;
+  getAlert: Mock;
 }
 
 describe("configureAdvSecTools", () => {
   let server: McpServer;
   let tokenProvider: TokenProviderMock;
   let connectionProvider: ConnectionProviderMock;
-  let mockConnection: { getAlertApi: vi.Mock };
+  let mockConnection: { getAlertApi: Mock };
   let mockAlertApi: AlertApiMock;
 
   beforeEach(() => {
@@ -42,7 +43,7 @@ describe("configureAdvSecTools", () => {
   describe("tool registration", () => {
     it("registers Advanced Security tools on the server", () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
-      expect(server.tool as vi.Mock).toHaveBeenCalled();
+      expect(server.tool as Mock).toHaveBeenCalled();
     });
   });
 
@@ -50,7 +51,7 @@ describe("configureAdvSecTools", () => {
     it("should call getAlerts API with correct parameters and return multiple alerts", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
@@ -105,7 +106,7 @@ describe("configureAdvSecTools", () => {
         },
       ];
 
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValue(mockResult);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue(mockResult);
 
       const params = {
         project: "test-project",
@@ -146,7 +147,7 @@ describe("configureAdvSecTools", () => {
     it("should handle pagination with continuation token", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
@@ -187,7 +188,7 @@ describe("configureAdvSecTools", () => {
       ];
       firstPageMockResult.continuationToken = "next-page-token-abc123";
 
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValueOnce(firstPageMockResult);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValueOnce(firstPageMockResult);
 
       const firstParams = {
         project: "test-project",
@@ -251,7 +252,7 @@ describe("configureAdvSecTools", () => {
         },
       ];
 
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValueOnce(secondPageMockResult);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValueOnce(secondPageMockResult);
 
       const secondParams = {
         project: "test-project",
@@ -306,12 +307,12 @@ describe("configureAdvSecTools", () => {
     it("should handle API errors gracefully", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
       const testError = new Error("Failed to retrieve alerts");
-      (mockAlertApi.getAlerts as vi.Mock).mockRejectedValue(testError);
+      (mockAlertApi.getAlerts as Mock).mockRejectedValue(testError);
 
       const params = {
         project: "test-project",
@@ -328,11 +329,11 @@ describe("configureAdvSecTools", () => {
     it("should handle null API results correctly", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValue(null);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue(null);
 
       const params = {
         project: "test-project",
@@ -348,7 +349,7 @@ describe("configureAdvSecTools", () => {
     it("should conditionally include confidenceLevels and validity only for secret alerts", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
@@ -361,7 +362,7 @@ describe("configureAdvSecTools", () => {
         },
       ];
 
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValue(mockResult);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue(mockResult);
 
       // Test 1: Secret alert type - should include confidenceLevels and validity
       const secretParams = {
@@ -412,7 +413,7 @@ describe("configureAdvSecTools", () => {
       );
 
       // Verify that confidenceLevels and validity are NOT in the criteria for code alerts
-      const lastCall = (mockAlertApi.getAlerts as vi.Mock).mock.calls[1];
+      const lastCall = (mockAlertApi.getAlerts as Mock).mock.calls[1];
       const criteriaForCodeAlert = lastCall[4];
       expect(criteriaForCodeAlert).not.toHaveProperty("confidenceLevels");
       expect(criteriaForCodeAlert).not.toHaveProperty("validity");
@@ -444,12 +445,12 @@ describe("configureAdvSecTools", () => {
     it("should handle optional parameters correctly when not provided", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
       const mockResult: PagedList<Alert> = [];
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValue(mockResult);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue(mockResult);
 
       // Test with minimal parameters - only required ones
       const minimalParams = {
@@ -474,12 +475,12 @@ describe("configureAdvSecTools", () => {
     it("should include all optional parameters when provided", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
       const mockResult: PagedList<Alert> = [];
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValue(mockResult);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue(mockResult);
 
       // Test with all optional parameters provided
       const allParamsParams = {
@@ -520,7 +521,7 @@ describe("configureAdvSecTools", () => {
       );
 
       // Verify all optional fields are included
-      const lastCall = (mockAlertApi.getAlerts as vi.Mock).mock.calls[0];
+      const lastCall = (mockAlertApi.getAlerts as Mock).mock.calls[0];
       const criteria = lastCall[4];
       expect(criteria).toHaveProperty("alertType", AlertType.Dependency);
       expect(criteria).toHaveProperty("states", [State.Active, State.Dismissed]);
@@ -535,12 +536,12 @@ describe("configureAdvSecTools", () => {
     it("should handle onlyDefaultBranch parameter correctly", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
       const mockResult: PagedList<Alert> = [];
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValue(mockResult);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue(mockResult);
 
       // Test with onlyDefaultBranch explicitly set to false
       const falseParams = {
@@ -588,12 +589,12 @@ describe("configureAdvSecTools", () => {
     it("should handle secret alerts without confidenceLevels or validity", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
       const mockResult: PagedList<Alert> = [];
-      (mockAlertApi.getAlerts as vi.Mock).mockResolvedValue(mockResult);
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue(mockResult);
 
       // Test secret alert without confidenceLevels or validity explicitly provided
       const secretWithoutParams = {
@@ -604,7 +605,7 @@ describe("configureAdvSecTools", () => {
 
       await handler(secretWithoutParams);
 
-      const lastCall = (mockAlertApi.getAlerts as vi.Mock).mock.calls[0];
+      const lastCall = (mockAlertApi.getAlerts as Mock).mock.calls[0];
       const criteria = lastCall[4];
       expect(criteria).toHaveProperty("alertType", AlertType.Secret);
       // confidenceLevels and validity should not be included if not explicitly provided
@@ -612,15 +613,71 @@ describe("configureAdvSecTools", () => {
       expect(criteria).not.toHaveProperty("validity");
     });
 
+    it("should not send onlyDefaultBranch or ref in criteria for secret alerts", async () => {
+      configureAdvSecTools(server, tokenProvider, connectionProvider);
+
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      if (!call) throw new Error("advsec_get_alerts tool not registered");
+      const [, , , handler] = call;
+
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue([]);
+
+      // Branch filters are not applicable to secret alerts and must be dropped so that the
+      // tool matches the REST API / Advanced Security UI instead of returning an empty set.
+      const params = {
+        project: "test-project",
+        repository: "test-repo",
+        alertType: "secret",
+        states: ["active"],
+        onlyDefaultBranch: false,
+        ref: "refs/heads/feature-branch",
+      };
+
+      await handler(params);
+
+      const lastCall = (mockAlertApi.getAlerts as Mock).mock.calls[0];
+      const criteria = lastCall[4];
+      expect(criteria).toHaveProperty("alertType", AlertType.Secret);
+      expect(criteria).toHaveProperty("states", [State.Active]);
+      expect(criteria).not.toHaveProperty("onlyDefaultBranch");
+      expect(criteria).not.toHaveProperty("ref");
+    });
+
+    it("should still send onlyDefaultBranch and ref for non-secret alert queries", async () => {
+      configureAdvSecTools(server, tokenProvider, connectionProvider);
+
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      if (!call) throw new Error("advsec_get_alerts tool not registered");
+      const [, , , handler] = call;
+
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue([]);
+
+      const params = {
+        project: "test-project",
+        repository: "test-repo",
+        alertType: "code",
+        onlyDefaultBranch: false,
+        ref: "refs/heads/feature-branch",
+      };
+
+      await handler(params);
+
+      const lastCall = (mockAlertApi.getAlerts as Mock).mock.calls[0];
+      const criteria = lastCall[4];
+      expect(criteria).toHaveProperty("alertType", AlertType.Code);
+      expect(criteria).toHaveProperty("onlyDefaultBranch", false);
+      expect(criteria).toHaveProperty("ref", "refs/heads/feature-branch");
+    });
+
     it("should handle non-Error exception types", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
       if (!call) throw new Error("advsec_get_alerts tool not registered");
       const [, , , handler] = call;
 
       // Test with non-Error exception (string)
-      (mockAlertApi.getAlerts as vi.Mock).mockRejectedValue("String error");
+      (mockAlertApi.getAlerts as Mock).mockRejectedValue("String error");
 
       const params = {
         project: "test-project",
@@ -632,13 +689,144 @@ describe("configureAdvSecTools", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Error fetching Advanced Security alerts: Unknown error occurred");
     });
+
+    // The following tests drive the real Zod schema (schema = call[2]) instead of calling the
+    // handler directly, so that schema-level defaults and enum validation are exercised the same
+    // way the MCP runtime applies them before the handler runs.
+    it("applies schema defaults (top, orderBy) and drops branch and confidence filters for a secret query", async () => {
+      configureAdvSecTools(server, tokenProvider, connectionProvider);
+
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      if (!call) throw new Error("advsec_get_alerts tool not registered");
+      const [, , schema, handler] = call;
+
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue([]);
+
+      // Enum values must be the PascalCase enum keys the schema exposes (e.g. "Secret").
+      // confidenceLevels is intentionally omitted; it has no default, so no confidence filter is
+      // sent (an all-levels filter makes the Alerts service return zero alerts).
+      const parsed = z.object(schema).parse({
+        project: "test-project",
+        repository: "test-repo",
+        alertType: "Secret",
+      });
+
+      await handler(parsed);
+
+      expect(mockAlertApi.getAlerts).toHaveBeenCalledWith(
+        "test-project",
+        "test-repo",
+        100, // top default
+        "severity", // orderBy default
+        expect.objectContaining({
+          alertType: AlertType.Secret,
+        }),
+        undefined, // expand
+        undefined // continuationToken
+      );
+
+      const criteria = (mockAlertApi.getAlerts as Mock).mock.calls[0][4];
+      expect(criteria).not.toHaveProperty("confidenceLevels");
+      expect(criteria).not.toHaveProperty("onlyDefaultBranch");
+      expect(criteria).not.toHaveProperty("ref");
+      expect(criteria).not.toHaveProperty("validity");
+    });
+
+    it("does not throw and sends no confidence filter when confidenceLevels is omitted for a minimal query", async () => {
+      configureAdvSecTools(server, tokenProvider, connectionProvider);
+
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      if (!call) throw new Error("advsec_get_alerts tool not registered");
+      const [, , schema, handler] = call;
+
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue([]);
+
+      // Omitting confidenceLevels (the common case) must not throw and must NOT send a confidence
+      // filter: an all-levels filter is rejected by the Alerts service and returns zero alerts.
+      const parseInput = () =>
+        z.object(schema).parse({
+          project: "test-project",
+          repository: "test-repo",
+        });
+      expect(parseInput).not.toThrow();
+
+      await handler(parseInput());
+
+      const criteria = (mockAlertApi.getAlerts as Mock).mock.calls[0][4];
+      expect(criteria).not.toHaveProperty("confidenceLevels");
+      expect(mockAlertApi.getAlerts).toHaveBeenLastCalledWith(
+        "test-project",
+        "test-repo",
+        100, // top default
+        "severity", // orderBy default
+        criteria,
+        undefined, // expand
+        undefined // continuationToken
+      );
+    });
+
+    it("forwards onlyDefaultBranch for a mixed (unspecified alertType) query without adding a confidence filter", async () => {
+      configureAdvSecTools(server, tokenProvider, connectionProvider);
+
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      if (!call) throw new Error("advsec_get_alerts tool not registered");
+      const [, , schema, handler] = call;
+
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue([]);
+
+      // With no alertType the branch filter is still forwarded (it applies to non-secret alerts and
+      // is ignored by the service for secrets). No confidenceLevels default is added.
+      const parsed = z.object(schema).parse({
+        project: "test-project",
+        repository: "test-repo",
+        onlyDefaultBranch: false,
+      });
+
+      await handler(parsed);
+
+      const criteria = (mockAlertApi.getAlerts as Mock).mock.calls[0][4];
+      expect(criteria).toHaveProperty("onlyDefaultBranch", false);
+      expect(criteria).not.toHaveProperty("confidenceLevels");
+    });
+
+    it("sends a single confidence level but omits the filter when all levels are selected", async () => {
+      configureAdvSecTools(server, tokenProvider, connectionProvider);
+
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alerts");
+      if (!call) throw new Error("advsec_get_alerts tool not registered");
+      const [, , schema, handler] = call;
+
+      (mockAlertApi.getAlerts as Mock).mockResolvedValue([]);
+
+      // A single confidence level narrows the query and is forwarded.
+      const single = z.object(schema).parse({
+        project: "test-project",
+        repository: "test-repo",
+        alertType: "Secret",
+        confidenceLevels: ["High"],
+      });
+      await handler(single);
+      const singleCriteria = (mockAlertApi.getAlerts as Mock).mock.calls[0][4];
+      expect(singleCriteria).toHaveProperty("confidenceLevels", [Confidence.High]);
+
+      // Selecting every level is a no-op the Alerts service rejects (returns zero), so it is omitted.
+      const all = z.object(schema).parse({
+        project: "test-project",
+        repository: "test-repo",
+        alertType: "Secret",
+        confidenceLevels: ["High", "Other"],
+      });
+      await handler(all);
+      const allCriteria = (mockAlertApi.getAlerts as Mock).mock.calls[1][4];
+      expect(allCriteria).not.toHaveProperty("confidenceLevels");
+    });
   });
 
   describe("advsec_get_alert_details tool", () => {
     it("should fetch specific alert details", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
       if (!call) throw new Error("advsec_get_alert_details tool not registered");
       const [, , , handler] = call;
 
@@ -659,7 +847,7 @@ describe("configureAdvSecTools", () => {
         ],
       };
 
-      (mockAlertApi.getAlert as vi.Mock).mockResolvedValue(mockResult);
+      (mockAlertApi.getAlert as Mock).mockResolvedValue(mockResult);
 
       const params = {
         project: "test-project",
@@ -684,7 +872,7 @@ describe("configureAdvSecTools", () => {
     it("should fetch specific alert details with ref parameter", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
       if (!call) throw new Error("advsec_get_alert_details tool not registered");
       const [, , , handler] = call;
 
@@ -696,7 +884,7 @@ describe("configureAdvSecTools", () => {
         title: "Test security alert",
       };
 
-      (mockAlertApi.getAlert as vi.Mock).mockResolvedValue(mockResult);
+      (mockAlertApi.getAlert as Mock).mockResolvedValue(mockResult);
 
       const params = {
         project: "test-project",
@@ -722,12 +910,12 @@ describe("configureAdvSecTools", () => {
     it("should handle API errors correctly", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
       if (!call) throw new Error("advsec_get_alert_details tool not registered");
       const [, , , handler] = call;
 
       const testError = new Error("Alert not found");
-      (mockAlertApi.getAlert as vi.Mock).mockRejectedValue(testError);
+      (mockAlertApi.getAlert as Mock).mockRejectedValue(testError);
 
       const params = {
         project: "test-project",
@@ -745,12 +933,12 @@ describe("configureAdvSecTools", () => {
     it("should handle non-Error exception types", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
       if (!call) throw new Error("advsec_get_alert_details tool not registered");
       const [, , , handler] = call;
 
       // Test with non-Error exception (string)
-      (mockAlertApi.getAlert as vi.Mock).mockRejectedValue("String error");
+      (mockAlertApi.getAlert as Mock).mockRejectedValue("String error");
 
       const params = {
         project: "test-project",
@@ -767,11 +955,11 @@ describe("configureAdvSecTools", () => {
     it("should handle null API results correctly", async () => {
       configureAdvSecTools(server, tokenProvider, connectionProvider);
 
-      const call = (server.tool as vi.Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
+      const call = (server.tool as Mock).mock.calls.find(([toolName]) => toolName === "advsec_get_alert_details");
       if (!call) throw new Error("advsec_get_alert_details tool not registered");
       const [, , , handler] = call;
 
-      (mockAlertApi.getAlert as vi.Mock).mockResolvedValue(null);
+      (mockAlertApi.getAlert as Mock).mockResolvedValue(null);
 
       const params = {
         project: "test-project",

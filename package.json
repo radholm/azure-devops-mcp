@@ -46,7 +46,6 @@
     "@azure/msal-node": "^5.5.0",
     "@modelcontextprotocol/sdk": "1.32.0",
     "azure-devops-extension-api": "^5.280.1",
-    "azure-devops-extension-sdk": "^4.2.0",
     "azure-devops-node-api": "^15.1.2",
     "open": "^10.2.0",
     "winston": "^3.19.0",
@@ -57,7 +56,7 @@
     "@azure/msal-node-extensions": "^5.3.5"
   },
   "devDependencies": {
-    "@types/node": "^25.9.2",
+    "@types/node": "^24.0.0",
     "@types/yargs": "^17.0.35",
     "@vitest/coverage-v8": "^4.1.8",
     "eslint-config-prettier": "10.1.8",

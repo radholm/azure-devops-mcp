@@ -1,9 +1,19 @@
 version: 2
 updates:
-  - package-ecosystem: "npm"
+  # bun.lock is a text lockfile, which Dependabot's bun ecosystem updates together with
+  # package.json (it can't update the old binary bun.lockb, so its PRs failed the frozen install).
+  - package-ecosystem: "bun"
     directory: "/"
     schedule:
       interval: "daily"
     open-pull-requests-limit: 2
     commit-message:
       prefix: "[dependencies]"
+    ignore:
+      # The server runs on Node 24; keep the Node typings on the same major.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint doesn't support TypeScript 7 yet (peer: typescript <6.1), so ESLint
+      # crashes. Drop this once it does.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]

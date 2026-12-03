@@ -25,6 +25,14 @@ jobs:
         with:
           bun-version: latest
 
+      - name: Check lockfile registry
+        run: |
+          if grep -q "lfnet.se" bun.lock; then
+            echo "bun.lock lists the internal Nexus registry, which GitHub Actions can't reach."
+            echo "Regenerate it against the public registry: bun install --registry https://registry.npmjs.org/"
+            exit 1
+          fi
+
       - name: Clean install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
@@ -75,6 +83,14 @@ jobs:
         with:
           bun-version: latest
 
+      - name: Check lockfile registry
+        run: |
+          if grep -q "lfnet.se" bun.lock; then
+            echo "bun.lock lists the internal Nexus registry, which GitHub Actions can't reach."
+            echo "Regenerate it against the public registry: bun install --registry https://registry.npmjs.org/"
+            exit 1
+          fi
+
       - name: Clean install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
@@ -93,7 +109,7 @@ jobs:
             echo "Version mismatch detected. Please ensure that the version information in version.ts is up to date with package.json."
             exit 1
           }
-          git diff --exit-code ./bun.lockb || {
-            echo "Please run 'bun install' to update bun.lockb and add changes to the commit."
+          git diff --exit-code ./bun.lock || {
+            echo "Please run 'bun install' to update bun.lock and add changes to the commit."
             exit 1
           }
